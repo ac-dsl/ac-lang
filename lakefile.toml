@@ -1,0 +1,20 @@
+name = "ACLang"
+defaultTargets = ["ACLang"]
+testDriver = "ACLangTest"
+
+# Local development: share ac-core's built dependencies (Mathlib) instead of rebuilding them.
+# Drop this line once ac-core is required from git.
+packagesDir = "../ac-core/.lake/packages"
+
+# The language of the AC DSL: what a user writes, and the statements it elaborates to. It depends
+# on the core only; models (classical, quantum) and proof libraries are separate packages.
+[[require]]
+name = "ACCore"
+path = "../ac-core"
+
+[[lean_lib]]
+name = "ACLang"
+
+# Every test and benchmark, built by `lake test`. Nothing in the corpus may go unbuilt.
+[[lean_lib]]
+name = "ACLangTest"

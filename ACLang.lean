@@ -1,0 +1,34 @@
+/-
+# ac-lang — the language of the AC DSL
+
+What a user writes, and the statements it elaborates to. It depends on `ac-core` only, and names no
+model: a specification is written once and means something in every model (classical, quantum) that
+has the instances it uses.
+
+## What generated code is made of (`ACLang.Target`)
+
+| Module | Contents |
+|---|---|
+| `ACLang.Target.Context` | contexts of quantum data; the program combinators; their run and `if` equations |
+| `ACLang.Target.Registers` | a state's classical registers as one tuple; classically controlled maps |
+| `ACLang.Target.Sample` | uniform sampling, as a class per type, with the laws a coupling uses |
+| `ACLang.Target.Classical` | which Lean types a model can hold (`Classical`, `CanHold`): the model's own registers and draws |
+| `ACLang.Target.Eff` | classical code as Lean data (a free monad), compiled once into the core; classical handlers |
+| `ACLang.Target.Compose` | retargeting availability along an adapter: what joins two claims in a pipeline |
+| `ACLang.Target.Corrupt` | corruptible parties after HLM §3: the corruption port, passive leaks, active takeover; the ideal world at a party |
+-/
+import ACLang.Target.Context
+import ACLang.Target.Registers
+import ACLang.Target.Sample
+import ACLang.Target.Classical
+import ACLang.Target.Eff
+import ACLang.Target.Compose
+import ACLang.Target.Corrupt
+import ACLang.Syntax
+import ACLang.Read
+import ACLang.Lower.Stmt
+import ACLang.Lower.Resource
+import ACLang.Lower.Converter
+import ACLang.Lower.Claim
+import ACLang.Lower.Pipeline
+import ACLang.Commands
