@@ -66,8 +66,8 @@ variable {C}
 of one interface, so a converter sitting on several resources asks at their sum. -/
 @[reducible] def CIface.sum (I J : CIface C) : CIface C where
   Port := I.Port ⊕ J.Port
-  Q := Sum.elim I.Q J.Q
-  A := Sum.elim I.A J.A
+  Q | .inl i => I.Q i | .inr j => J.Q j
+  A | .inl i => I.A i | .inr j => J.A j
   canQ | .inl i => I.canQ i | .inr j => J.canQ j
   canA | .inl i => I.canA i | .inr j => J.canA j
 
@@ -215,7 +215,7 @@ def CIface.Handler.answer {I O : CIface C} {Ts : List (RegTy C)} (h : CIface.Han
     (h j q v).toProg (Γ := []) fun (a, v') => .ret (writeVals (RegTy.of (O.A j) :: Ts) (a, v'))
 
 /-- **A classical converter**, from its handler and its initial code. -/
-def CIface.Handler.conv {I O : CIface C} {Ts : List (RegTy C)} (init : Eff (CIface.empty (C := C)) (Vals Ts))
+@[reducible] def CIface.Handler.conv {I O : CIface C} {Ts : List (RegTy C)} (init : Eff (CIface.empty (C := C)) (Vals Ts))
     (h : CIface.Handler I O Ts) : Converter I.iface O.iface where
   State := ctx (regs Ts)
   init := (init.toProg (Γ := []) fun v => .ret (writeVals Ts v)).close

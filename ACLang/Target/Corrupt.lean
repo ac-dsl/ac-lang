@@ -12,7 +12,7 @@ then its corruption port, then its adversary face:
 
 | question | before corruption | after |
 |---|---|---|
-| the party's own | answered by the party, and recorded | passive: the same; active: `default` (the adversary decides, through the inside), recorded |
+| the party's own | answered by the party, and recorded | passive: the same; active: `default`, and nothing happens (the adversary has the party) |
 | `Corrupt` | the party is corrupted | — |
 | `Leak` | nothing | the party's state, and everything it was asked and answered |
 | `Inside j q` | nothing | active: asked at the party's inside, in its name |
@@ -25,7 +25,9 @@ answered with `default`. For UC-adaptive security nobody is seen before corrupti
 
 In call-return, "the adversary decides" is answering the environment's question with `default`: the
 distinguisher is environment and adversary at once, and everything the corrupted party does to the
-rest of the protocol it does through its inside, which the adversary drives.
+rest of the protocol it does through its inside, which the adversary drives. `ACLang.Target.Takeover`
+proves this loses nothing: letting the adversary program the answers is equivalent, up to a converter
+the distinguisher absorbs.
 -/
 import ACLang.Target.Eff
 
@@ -84,7 +86,7 @@ def CIface.Handler.corruptible (m : Mode) (dflt : ∀ j, O.A j) (h : CIface.Hand
       (corruptState Ts O) :=
   fun j q s => match j, q, s with
     | .inl (.inl j), q, (v, c, hist, ()) =>
-      if c && m == .active then pure (dflt j, (v, c, hist ++ [⟨j, q, dflt j⟩], ()))
+      if c && m == .active then pure (dflt j, (v, c, hist, ()))
       else do
         let (a, v') ← h j q v
         pure (a, (v', c, hist ++ [⟨j, q, a⟩], ()))
@@ -130,7 +132,7 @@ def CIface.watched (O : CIface C) [CanHold C (List (Event O))] (m : Mode) (dflt 
     CIface.Handler O ((O.sum CIface.corruption).sum O.watch) (watchState O) :=
   fun j q s => match j, q, s with
     | .inl (.inl j), q, (c, hist, ()) =>
-      if c && m == .active then pure (dflt j, (c, hist ++ [⟨j, q, dflt j⟩], ()))
+      if c && m == .active then pure (dflt j, (c, hist, ()))
       else do
         let a ← Eff.query j q
         pure (a, (c, hist ++ [⟨j, q, a⟩], ()))
