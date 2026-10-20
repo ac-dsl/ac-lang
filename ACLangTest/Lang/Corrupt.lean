@@ -60,6 +60,19 @@ where
 
 example : Prop := relayC_eps.statement M
 
+-- Adaptive claims compose side by side, and beside an untouched resource: parties of the same name
+-- are the same party, and the adversary structures intersect.
+protocol bothC := relayC_adaptive || relayC_adaptive
+
+claim bothC_secure : [ w₁ : WIRE M, w₂ : WIRE M ] -[ bothC ]-> [ b₁ : BOX M, b₂ : BOX M ]
+
+example (h : relayC_adaptive.statement M) : bothC_secure.statement M := bothC_secure.proof M h
+
+protocol framedC := relayC_adaptive on wire
+
+claim framedC_secure :
+  [ wire : WIRE M, other : WIRE M ] -[ framedC ]-> [ box : BOX M, other : WIRE M ]
+
 claim relayC_static : [ wire : WIRE M ] -[ relayC, 0 ]-> box : BOX M
   against static { {A} }
 where

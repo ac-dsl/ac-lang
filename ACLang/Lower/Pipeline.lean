@@ -80,6 +80,8 @@ structure Part where
   assumed : Comp
   target : Comp
   zeta : Term
+  /-- Against adaptive corruption: that its adversary structure is closed downwards. -/
+  adv : Option Term := none
 
 /-- Restate a composite's blocking converters in the shape the next joint needs: the assumed side
 `blocked assumed ; ζ`, the target side `blocked target`; equal in `SysQ`, by `sysq`. -/
@@ -106,6 +108,8 @@ partial def fold (hs : Hyps) (bundle : Comp) (p : Syntax) : CommandElabM (Hyps �
   | ``AcSpec.pSeq =>
     let (hs, a) ← fold hs bundle p[0]!
     let (hs, b) ← fold hs a.target p[2]!
+    if a.adv.isSome || b.adv.isSome then
+      throwErrorAt p "`;` over adaptive claims is not supported yet"
     let zeta ← `(AC.Converter.comp $(a.zeta) $(b.zeta))
     let proof ← normalize a.assumed b.target zeta <| ← `(AC.ConstructsAgainst.seq (𝒟a := Set.univ)
       (𝒟s := Set.univ) (ACLang.ConstructsAgainst.retarget (𝒟a' := Set.univ) $(a.proof) $(b.zeta))
@@ -118,6 +122,14 @@ partial def fold (hs : Hyps) (bundle : Comp) (p : Syntax) : CommandElabM (Hyps �
     let (hs, b) ← foldStep hs y p[2]!
     let (assumed, target) := (Comp.group #[a.assumed, b.assumed], Comp.group #[a.target, b.target])
     let zeta ← `(AC.Converter.par $(a.zeta) $(b.zeta))
+    match a.adv, b.adv with
+    | some da, some db =>
+      -- side by side against both adversary structures: their intersection
+      let proof ← `(AC.AdvConstructs.par $da $db $(a.proof) $(b.proof))
+      let dc ← `(fun _ _ h ht => ⟨$da h ht.1, $db h ht.2⟩)
+      return (hs, { proof, assumed, target, zeta, adv := some dc })
+    | none, none => pure ()
+    | _, _ => throwErrorAt p "`‖` composes adaptive claims with adaptive claims, plain with plain"
     let proof ← normalize assumed target zeta <| ← `(AC.ConstructsAgainst.par (𝒟a := Set.univ)
       (𝒟s := Set.univ) $(a.proof) $(b.proof))
     return (hs, { proof, assumed, target, zeta })
@@ -130,8 +142,12 @@ partial def fold (hs : Hyps) (bundle : Comp) (p : Syntax) : CommandElabM (Hyps �
 partial def foldStep (hs : Hyps) (bundle : Comp) (s : Syntax) : CommandElabM (Hyps × Part) := do
   let s := if s.isOfKind ``AcSpec.pStep then s[0]! else s
   if (optGroup s[1]!).isSome then throwErrorAt s[1]! "`^` is not supported yet"
-  let some (c, rStx, tStx) ← findRecorded (claimExt.getState (← getEnv)) s[0]!
+  let some (c, rStx, tStx, kind) ← findRecorded (claimExt.getState (← getEnv)) s[0]!
     | throwErrorAt s[0]! "`{s[0]!.getId}` is not a claim"
+  if kind == .other then
+    throwErrorAt s[0]! "`{c}` is against a static or UC adversary, which does not compose: \
+      a pipeline composes CC-adaptive claims (`against adaptive`)"
+  let adv ← if kind == .adaptive then some <$> `(ACLang.downClosed_downClosure _) else pure none
   let assumed ← readRes rStx
   let target ← readComp tStx
   let (hs, h) ← hypFor hs c
@@ -140,7 +156,7 @@ partial def foldStep (hs : Hyps) (bundle : Comp) (s : Syntax) : CommandElabM (Hy
   | none =>
     unless assumed.same bundle do
       throwErrorAt s "S10: `{c}` assumes `{assumed.show}`, here `{bundle.show}`"
-    return (hs, { proof := h, assumed, target, zeta })
+    return (hs, { proof := h, assumed, target, zeta, adv })
   | some on =>
     -- the step applies to the bundle's first part; the rest is carried alongside
     let o := on[1]!
@@ -156,6 +172,9 @@ partial def foldStep (hs : Hyps) (bundle : Comp) (s : Syntax) : CommandElabM (Hy
     let (βW, _, Zw) ← rest.blocked
     let (assumed, target) := (Comp.group #[assumed, rest], Comp.group #[target, rest])
     let zeta ← `(AC.Converter.par $zeta (AC.Converter.id $Zw))
+    if let some d := adv then
+      let proof ← `(AC.AdvConstructs.frame $d $h $(← rest.world) $βW)
+      return (hs, { proof, assumed, target, zeta, adv })
     let proof ← normalize assumed target zeta <| ← `(AC.ConstructsAgainst.frame (𝒟a := Set.univ)
       (𝒟s := Set.univ) $h $(← rest.world) $βW)
     return (hs, { proof, assumed, target, zeta })
@@ -198,6 +217,7 @@ def elabClaimPipe (stx : Syntax) : CommandElabM Unit := do
     theorem $(mkIdent (N ++ `proof)) $hyps* : $(← refTo (ns ++ N ++ `statement)) :=
       (fun $hsV:ident : $conj => $body) $tuple))
   emit (← `(command| noncomputable def $(mkIdent (N ++ `zeta)) := $(part.zeta)))
-  modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp))
+  modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp,
+    if part.adv.isSome then .adaptive else .plain))
 
 end ACLang.Elab

@@ -197,12 +197,18 @@ def genAdapter (N : Name) (inner outer : View) : CommandElabM Unit := do
 
 /-! ## Claims, recorded -/
 
-/-- Every claim declared so far: what it assumes, and what it builds (a component). -/
-initialize claimExt : SimplePersistentEnvExtension (Name × Syntax × Syntax) (NameMap (Syntax × Syntax)) ←
+/-- What a claim is against: nobody corrupted, CC-adaptive corruption, or a model that does not
+compose (static, UC). -/
+inductive ClaimKind | plain | adaptive | other
+deriving Inhabited, BEq
+
+/-- Every claim declared so far: what it assumes, what it builds (a component), and its kind. -/
+initialize claimExt : SimplePersistentEnvExtension (Name × Syntax × Syntax × ClaimKind)
+    (NameMap (Syntax × Syntax × ClaimKind)) ←
   registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, a, b) => m.insert n (a, b)
-    addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, x, y) =>
-      m.insert n (forImport x, forImport y)) m) {}
+    addEntryFn := fun m (n, a, b, k) => m.insert n (a, b, k)
+    addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, x, y, k) =>
+      m.insert n (forImport x, forImport y, k)) m) {}
   }
 
 /-! ## Assumptions -/
@@ -434,6 +440,8 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   emit (← `(command|
     /-- The claim's statement: against the adversary model, the protocol constructs what it builds. -/
     noncomputable def $(mkIdent (N ++ `statement)) : Prop := $stmt))
+  let kind := if uc || adv.isOfKind ``AcSpec.advStatic then ClaimKind.other else .adaptive
+  modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp, kind))
 
 /-- **Elaborate `claim c : R -[ π, e ]-> T where …`**. -/
 def elabClaim (stx : Syntax) : CommandElabM Unit := do
@@ -528,6 +536,6 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
     /-- The claim's statement: from what it assumes, the protocol constructs what it builds. -/
     noncomputable def $(mkIdent (N ++ `statement)) : Prop :=
       AC.Constructs (C := $M) $(← R.world) $π $(← T.world) $βR $βT $σ $εa $εs))
-  modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp))
+  modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp, .plain))
 
 end ACLang.Elab
