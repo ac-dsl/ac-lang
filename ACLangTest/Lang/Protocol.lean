@@ -90,6 +90,29 @@ where
 /-- The claim is a statement of the core. -/
 example : Prop := relay_secure.statement M
 
+-- An assumption, and an error through a reduction to it.
+assumption same_box : eps := BOX M ~[eps] BOX M
+
+claim relay_eps : [ wire : WIRE M ] -[ relay, eps via rho ]-> box : BOX M
+where
+  simulator sim :=
+    on out.wire.Read =>
+      _ <- box.Count
+      reply out.wire.Wire []
+    on out.wire.Inject _ =>
+      reply out.wire.Done
+  reduction rho to [ game : BOX M ] :=
+    on out.box.Send m =>
+      _ <- game.Send m
+      reply out.box.Sent
+    on out.box.Receive =>
+      x <- game.Receive
+      reply out.box.Got x
+    on out.wire.Read => reply out.wire.Wire []
+    on out.wire.Inject _ => reply out.wire.Done
+
+example : Prop := relay_eps.statement M
+
 -- The same relay, its parties corruptible.
 protocol relayC where
   assumes wire : WIRE M
@@ -111,7 +134,7 @@ protocol relayC where
 the parties' adversary faces beside them. -/
 example := relayC.corruptible M
 
-example : relayC.label M (.inr (.inl ())) = some .A := rfl
+example : relayC.label M (.inr (.inl ())) = some "A" := rfl
 
 /-- The protocol is a converter of the core, from the wire's honest face to the box's. -/
 example : AC.Converter (C := ACLangTest.KlPMF) (WIRE.H M).iface (BOX.H M).iface := relay M

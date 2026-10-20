@@ -7,11 +7,14 @@ in an adapter to its target's benign outside. So at each `;` the first claim is 
 the adapter the second needs: both of its blocking converters are followed by `ζ`, and availability
 holds with its error read at the distinguisher with `ζ` absorbed.
 
+A claim's adversary structure is the downward closure of the sets it lists (`downClosure`), which
+the composition theorems of adaptive claims need.
+
 Composites put their blocking converters in other but equal shapes — `(β₁ ; ζ₁) ‖ (β₂ ; ζ₂)` against
 `(β₁ ‖ β₂) ; (ζ₁ ‖ ζ₂)` — so a construction may also change its blocking converters up to `≈`
 (`congr_block`), which `sysq` proves.
 -/
-import AC.Security.Compose
+import AC.Security.Adaptive
 
 universe v u
 
@@ -44,5 +47,14 @@ theorem ConstructsAgainst.congr_block (h : ConstructsAgainst 𝒟a 𝒟s R π F 
   availability D hD := dist_le_of_q (h.availability D hD) (by simp [Converter.q_eq_q.2 hR])
     (by simp [Converter.q_eq_q.2 hF])
   security := h.security
+
+/-! ## Adversary structures -/
+
+/-- **The adversary structure a claim writes**: the sets it lists, and every subset of one. Corrupting
+fewer parties is never worse, so the structure is closed downwards, as HLM require. -/
+def downClosure {ι : Type} (Z : Set (Set ι)) : Set (Set ι) := {t | ∃ z ∈ Z, t ⊆ z}
+
+theorem downClosed_downClosure {ι : Type} (Z : Set (Set ι)) : Prog.DownClosed (· ∈ downClosure Z) :=
+  fun _ _ hst ⟨z, hz, htz⟩ => ⟨z, hz, hst.trans htz⟩
 
 end ACLang

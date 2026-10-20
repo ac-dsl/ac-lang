@@ -25,7 +25,7 @@ the two are the same ports, and the relays between them (`relabelId`) are proved
 `rfl`.
 -/
 import ACLang.Lower.Converter
-import AC.Security.Defs
+import ACLang.Target.Compose
 
 namespace ACLang.Elab
 
@@ -223,10 +223,11 @@ def elabAssumption (stx : Syntax) : CommandElabM Unit := do
 
 /-! ## Claims -/
 
-/-- Substitute the parties' names by the parties, in a term the user wrote. -/
-partial def partyNames (party : Name) (ps : Array Name) : Syntax → Syntax
-  | s@(.ident _ _ n _) => if ps.contains n then mkIdent (`_root_ ++ party ++ n) else s
-  | .node i k as => .node i k (as.map (partyNames party ps))
+/-- Substitute the parties' names by the parties — their names, as strings — in a term the user
+wrote. -/
+partial def partyNames (ps : Array Name) : Syntax → Syntax
+  | s@(.ident _ _ n _) => if ps.contains n then Syntax.mkStrLit n.toString else s
+  | .node i k as => .node i k (as.map (partyNames ps))
   | s => s
 
 /-- **Elaborate `claim c : R -[ π, e ]-> T against … where …`**: a construction against an
@@ -249,8 +250,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   let some info := (protocolExt.getState (← getEnv)).find? protoC
     | throwErrorAt stx[5]! "`{protoC}` is not a protocol"
   if info.corrupt.isEmpty then throwErrorAt adv "`{protoC}` has no corruptible party"
-  let party := protoC ++ `Party
-  let partyT := mkIdent (`_root_ ++ party)
+  let partyT := mkIdent `String
   let (tc, tIt, _, tArgs) ← resRef tComp[2]!
   let parties := tIt.honest
   let tName := tComp[0]!.getId
@@ -268,6 +268,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   let mut watchIfaces : Array Term := #[]
   let mut advIfaces : Array Term := #[]
   let mut κs : Array Term := #[]
+  let mut corrViews : Array (Name × View) := #[]
   for h : ip in [0:parties.size] do
     let f := parties[ip]
     let TP ← refTo (tc ++ f.name) tArgs
@@ -303,11 +304,15 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
     let leakR : Question := { leak with answer := some leakTy }
     let leakLeafR := Leaf.mk [`Leak] leakR (← `(ACLang.AdvPort.leak))
     advViews := advViews.push (f.name, .raw (#[leakLeafR] ++ as) advI)
+    let corrQ : Question :=
+      { tag := `Corrupt, payload := none, reply := `Corrupted, answer := none, ref := .missing }
+    corrViews := corrViews.push (f.name,
+      .raw #[Leaf.mk [`Corrupt] corrQ (← `(()))] (← `(ACLang.CIface.corruption (C := $M))))
     advIfaces := advIfaces.push (← `(($advI).iface))
     let mode ← if active then `(ACLang.Mode.active) else `(ACLang.Mode.passive)
     let dflt ← dfltFor TP tLeaves
     let seen ← if uc then `(false) else
-      `(@decide ($(mkIdent (`_root_ ++ party ++ f.name)) ∉ $(mkIdent `X)) (Classical.dec _))
+      `(@decide ($(Syntax.mkStrLit f.name.toString) ∉ $(mkIdent `X)) (Classical.dec _))
     κs := κs.push (← `(ACLang.CIface.Handler.conv (pure (false, [], ()))
       (ACLang.CIface.watched $TP $mode $dflt $seen)))
   let L ← nestR watchIfaces (fun a b => `($a ⊕ᵢ $b)) (← `(()))
@@ -348,7 +353,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   let fields := (← readItems (its.filter fun i => i.isOfKind ``AcSpec.stateDef ||
     i.isOfKind ``AcSpec.stateDraw)).fields
   let handlers := (its.filter (·.isOfKind ``AcSpec.handler)).map fun h =>
-    ({ stx := h.setArg 4 (partyNames party ps h[4]!) } : Handler)
+    ({ stx := h.setArg 4 (partyNames ps h[4]!) } : Handler)
   let inner : View := .sum #[(tName, .sum #[(`_watch, .sum watchViews),
     (`_eve, ← faceOfRef tComp[2]! .eve)])]
   let outer : View := .sum #[(`_adv, .sum advViews), (`_eve, ← R.view .eve)]
@@ -372,27 +377,60 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
       (AC.Converter.comp (AC.Converter.relay (AC.Relabel.leftUnitor _)) $(← refTo (ns ++ N ++ `zeta))))
   let βF ← `(AC.Converter.comp (AC.Converter.par (ACLang.idle $L) $βT)
       (AC.Converter.relay (AC.Relabel.leftUnitor $Zt)))
-  let err (e : Syntax) : CommandElabM Term := do
+  -- the errors: a reduction, for honest set `X`, sees what the distinguisher sees
+  let reductions := stx[13]!.getArgs.filter (·.isOfKind ``AcSpec.redDecl)
+  let reduction (rn : Name) (avail : Bool) : CommandElabM Term := do
+    let some it := reductions.find? (·[1]!.getId == rn)
+      | throwError "the `where` block declares no reduction `{rn}`"
+    let G ← readRes it[3]!
+    let honest : View := .sum #[(`_h, ← T.view .honest), (`_c, .sum corrViews)]
+    let outer : View := .sum #[(`_honest, honest),
+      (`_adv, ← if avail then pure zT else do pure (.sum #[(`_a, .sum advViews), (`_e, ← R.view .eve)]))]
+    let gView : View := .sum #[(`_honest, ← G.view .honest), (`_eve, ← G.view .eve)]
+    let it' := it[5]!.getArgs
+    let fields := (← readItems (it'.filter fun i => i.isOfKind ``AcSpec.stateDef ||
+      i.isOfKind ``AcSpec.stateDraw)).fields
+    let handlers := (it'.filter (·.isOfKind ``AcSpec.handler)).map fun h =>
+      ({ stx := h.setArg 4 (partyNames ps h[4]!) } : Handler)
+    genConv (N ++ rn) gView outer fields handlers it (params := simParams)
+    let corrPats ← (Array.range cIdx.size).mapM fun ic => injTerm cIdx.size ic x
+    let hPats ← (#[← `(Sum.inl $x)] ++ (← corrPats.mapM fun p => `(Sum.inr $p))).mapM
+      fun p => `(Sum.inl $p)
+    let aPats : Array Term ← if avail then pure #[← `(Sum.inr $x)] else
+      pure ((← corrPats.mapM fun p => `(Sum.inr (Sum.inl $p))) ++
+        (← (← R.pats x).mapM fun p => `(Sum.inr (Sum.inr $p))))
+    `(AC.Converter.comp (AC.Converter.relay $(← relabelId (← `(($(← G.iface `H)) ⊕ᵢ ($(← G.iface `E))))
+        (← `(($(← gView.iface)).iface)) (← (Comp.group #[G, G]).pats x)))
+      (AC.Converter.comp $(← refTo (ns ++ N ++ rn) Xarg) (AC.Converter.relay
+        $(← relabelId (← `(($(← outer.iface)).iface)) (← `($HF ⊕ᵢ $(if avail then Zt else ER)))
+          (hPats ++ aPats)))))
+  let err (e : Syntax) (avail : Bool) : CommandElabM Term := do
     match e.getKind with
     | ``AcSpec.errZero => `(fun _ => (0 : ℝ))
     | ``AcSpec.errConst => `(fun _ => ($(⟨e[1]!⟩) : ℝ))
-    | _ => throwErrorAt e "an adaptive claim's error is `0` or a number `(e)`, for now"
-  let εs ← err stx[7]!
+    | ``AcSpec.errVia =>
+      let ρ ← reduction e[2]!.getId avail
+      let eps ← refTo (← liftCoreM <| realizeGlobalConstNoOverloadWithInfo e[0]!)
+      `(fun D => $eps (AC.Converter.comp $ρ D))
+    | _ => throwErrorAt e "an error is `0`, `eps via ρ`, or a number `(e)`"
+  let εs ← err stx[7]! false
   let εa ← match optGroup stx[11]! with
-    | some a => err a[2]!
+    | some a => err a[2]! true
     | none => `(fun _ => (0 : ℝ))
-  let Zs : Term := ⟨partyNames party ps adv[1]!⟩
+  let Zs : Term ← `(ACLang.downClosure ($(⟨partyNames ps adv[1]!⟩) : Set (Set String)))
   let RW ← `(AC.Converter.realWorld $(← R.world) $(← refTo (protoC ++ `corruptible)))
   let ℓ ← refTo (protoC ++ `label)
   let stmt ← if uc then
-      `(AC.UCAdaptiveConstructs (C := $M) $ℓ ($Zs : Set (Set $partyT)) $RW
+      `(AC.UCAdaptiveConstructs (C := $M) $ℓ $Zs $RW
         $(← refTo (ns ++ N ++ `ideal)) $βR $βF $σ $εa $εs)
     else
       let model ← if adv.isOfKind ``AcSpec.advStatic then `(AC.AdvModel.Static) else `(AC.AdvModel.Adaptive)
       `(AC.AdvConstructs (C := $M) (ER := fun _ => $ER) (EF := fun _ => $EF)
-        ($model $ℓ ($Zs : Set (Set $partyT))) $ℓ (fun _ => $RW)
+        ($model $ℓ $Zs) $ℓ (fun _ => $RW)
         (fun $Xi => $(← refTo (ns ++ N ++ `ideal) #[Xi])) (fun _ => $βR) (fun _ => $βF)
-        (fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $σ) (fun _ => $εa) (fun _ => $εs))
+        (fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $σ)
+        (fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $εa)
+        (fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $εs))
   emit (← `(command|
     /-- The claim's statement: against the adversary model, the protocol constructs what it builds. -/
     noncomputable def $(mkIdent (N ++ `statement)) : Prop := $stmt))
@@ -479,7 +517,8 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
     | ``AcSpec.errConst => `(fun _ => ($(⟨e[1]!⟩) : ℝ))
     | ``AcSpec.errVia =>
       let ρ ← reduction e[2]!.getId avail
-      `(fun D => $(⟨e[0]!⟩) (AC.Converter.comp $ρ D))
+      let eps ← refTo (← liftCoreM <| realizeGlobalConstNoOverloadWithInfo e[0]!)
+      `(fun D => $eps (AC.Converter.comp $ρ D))
     | _ => throwErrorAt e "an error is `0`, `eps via ρ`, or a number `(e)`"
   let εs ← err stx[7]! false
   let εa ← match optGroup stx[11]! with

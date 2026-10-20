@@ -382,18 +382,15 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
     return (p, active, cn) }
   modifyEnv (protocolExt.addEntry · (ns ++ N, info))
   if corrupt.isEmpty then return
-  -- the parties, and which honest ports corrupt them
-  let ctors ← parties.mapM fun f => `(Lean.Parser.Command.ctor| | $(mkIdent f.name):ident)
-  let partyN := mkIdent (N ++ `Party)
-  emit (← `(command| inductive $partyN where $ctors:ctor* deriving DecidableEq))
+  -- which honest ports corrupt which party: parties are named, the same name the same party
   let Wc ← nestR (← corrupt.mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let labelAlts ← (Array.range corrupt.size).mapM fun ic => do
     `(matchAltExpr| | .inr $(← injTerm corrupt.size ic (← `(_))) =>
-        some $(mkIdent (`_root_ ++ ns ++ N ++ `Party ++ corrupt[ic]!.2)))
+        some $(Syntax.mkStrLit corrupt[ic]!.2.toString))
   emit (← `(command|
     /-- Which honest port corrupts which party. -/
-    def $(mkIdent (N ++ `label)) : ($HT ⊕ᵢ $Wc).Port → Option $(mkIdent (`_root_ ++ ns ++ N ++ `Party))
+    def $(mkIdent (N ++ `label)) : ($HT ⊕ᵢ $Wc).Port → Option String
       | .inl _ => none
       $labelAlts:matchAlt*))
   -- the corruptible protocol: the parties' outsides regrouped into honest, corruption, adversary

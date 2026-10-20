@@ -33,6 +33,33 @@ where
 /-- The claim is a statement of the core: one construction per honest set. -/
 example : Prop := relayC_adaptive.statement M
 
+-- An adaptive claim's error, through a reduction for each honest set: it sees the corruption
+-- ports and the adversary faces.
+
+claim relayC_eps : [ wire : WIRE M ] -[ relayC, eps via rho ]-> box : BOX M
+  against adaptive { {}, {A}, {B} }
+where
+  simulator sim for X := skip
+  reduction rho to [ game : BOX M ] :=
+    on out.box.Send m =>
+      _ <- game.Send m
+      reply out.box.Sent
+    on out.box.Receive =>
+      x <- game.Receive
+      reply out.box.Got x
+    on out.A.Corrupt => reply out.A.Corrupted
+    on out.B.Corrupt => reply out.B.Corrupted
+    on out.A.Leak => reply out.A.Leak none
+    on out.A.Put _ => reply out.A.Put none
+    on out.B.Leak =>
+      when B ∉ X: reply out.B.Leak none
+      reply out.B.Leak none
+    on out.B.Take => reply out.B.Take none
+    on out.wire.Read => reply out.wire.Wire []
+    on out.wire.Inject _ => reply out.wire.Done
+
+example : Prop := relayC_eps.statement M
+
 claim relayC_static : [ wire : WIRE M ] -[ relayC, 0 ]-> box : BOX M
   against static { {A} }
 where
