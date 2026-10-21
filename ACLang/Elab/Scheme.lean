@@ -24,12 +24,7 @@ namespace ACLang.Elab
 open Lean Elab Command Lean.Parser.Term
 
 /-- Every scheme declared so far, by name, with its source. -/
-initialize schemeExt : SimplePersistentEnvExtension (Name × Syntax) (NameMap Syntax) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, s) => m.insert n s
-    addImportedFn := fun arrs =>
-      arrs.foldl (fun m a => a.foldl (fun m (n, s) => m.insert n (forImport s)) m) {}
-  }
+initialize schemeExt : Registry Syntax ← mkRegistry forImport
 
 /-- A type `A₁ → … → T`, its result `T` replaced by `f T`. -/
 partial def mapCod (f : Syntax → CommandElabM Syntax) (t : Syntax) : CommandElabM Syntax := do

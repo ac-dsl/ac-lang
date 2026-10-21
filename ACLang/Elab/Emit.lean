@@ -35,11 +35,7 @@ register_option acspec.debug : Bool := {
 }
 
 /-- The resources declared so far that hold quantum data: their faces are hybrid. -/
-initialize quantumExt : SimplePersistentEnvExtension Name NameSet ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun s n => s.insert n
-    addImportedFn := fun arrs => arrs.foldl (fun s a => a.foldl (fun s n => s.insert n) s) {}
-  }
+initialize quantumExt : Registry Unit ← mkRegistry id
 
 /-- Emit a generated command. -/
 def emit (cmd : TSyntax `command) : CommandElabM Unit := do

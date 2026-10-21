@@ -24,13 +24,9 @@ structure ProtoInfo where
 deriving Inhabited
 
 /-- Every protocol declared so far. -/
-initialize protocolExt : SimplePersistentEnvExtension (Name × ProtoInfo) (NameMap ProtoInfo) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, i) => m.insert n i
-    addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, i) => m.insert n
-      { i with comps := i.comps.map fun (c, t) => (c, forImport t), target := forImport i.target,
-               custom := i.custom.map fun (c, t) => (c, forImport t) }) m) {}
-  }
+initialize protocolExt : Registry ProtoInfo ← mkRegistry fun i =>
+  { i with comps := i.comps.map fun (c, t) => (c, forImport t), target := forImport i.target,
+           custom := i.custom.map fun (c, t) => (c, forImport t) }
 
 /-- A party of a protocol: its converter, its state and handlers, what it says once corrupted, the faces
 it sits at (as parts, and as positions among the components and their faces), and the face it

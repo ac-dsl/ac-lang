@@ -102,12 +102,7 @@ structure Blocking where
 deriving Inhabited
 
 /-- Every blocking converter declared so far, by the resource it blocks. -/
-initialize blockingExt : SimplePersistentEnvExtension (Name × Blocking) (NameMap Blocking) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, b) => m.insert n b
-    addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, b) =>
-      m.insert n { b with pattern := forImport b.pattern }) m) {}
-  }
+initialize blockingExt : Registry Blocking ← mkRegistry fun b => { b with pattern := forImport b.pattern }
 
 /-- **Elaborate `blocking b (params) for E of R := …`**, or `:= skip`. -/
 def elabBlocking (stx : Syntax) (skip : Bool) : CommandElabM Unit := do
@@ -233,13 +228,8 @@ inductive ClaimKind
 deriving Inhabited, BEq
 
 /-- Every claim declared so far: what it assumes, what it builds (a component), and its kind. -/
-initialize claimExt : SimplePersistentEnvExtension (Name × Syntax × Syntax × ClaimKind)
-    (NameMap (Syntax × Syntax × ClaimKind)) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, a, b, k) => m.insert n (a, b, k)
-    addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, x, y, k) =>
-      m.insert n (forImport x, forImport y, k)) m) {}
-  }
+initialize claimExt : Registry (Syntax × Syntax × ClaimKind) ←
+  mkRegistry fun (x, y, k) => (forImport x, forImport y, k)
 
 /-! ## Assumptions -/
 

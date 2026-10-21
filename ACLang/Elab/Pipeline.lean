@@ -32,12 +32,7 @@ namespace ACLang.Elab
 open Lean Elab Command Lean.Parser.Term
 
 /-- Every pipeline protocol declared so far. -/
-initialize pipeExt : SimplePersistentEnvExtension (Name × Syntax) (NameMap Syntax) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, s) => m.insert n s
-    addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, s) =>
-      m.insert n (forImport s)) m) {}
-  }
+initialize pipeExt : Registry Syntax ← mkRegistry forImport
 
 /-- **`protocol p := pipeline`**: recorded, for the claim over it. -/
 def elabProtocolPipe (stx : Syntax) : CommandElabM Unit := do

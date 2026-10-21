@@ -92,13 +92,8 @@ def View.resolve (f : View) (ref : Syntax) (addr : List Name) (prefer : Option N
 
 /-- Every system declared so far (`resource N := π on [ … ]`): what its protocol builds, and the
 components it runs on. -/
-initialize systemExt : SimplePersistentEnvExtension (Name × Syntax × Array (Name × Syntax))
-    (NameMap (Syntax × Array (Name × Syntax))) ←
-  registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, t, cs) => m.insert n (t, cs)
-    addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, t, cs) =>
-      m.insert n (forImport t, cs.map fun (c, s) => (c, forImport s))) m) {}
-  }
+initialize systemExt : Registry (Syntax × Array (Name × Syntax)) ←
+  mkRegistry fun (t, cs) => (forImport t, cs.map fun (c, s) => (c, forImport s))
 
 /-- A reference to a resource, `R args`: the resource, its declaration, and its arguments. A
 system's faces are those its protocol builds; it takes the variables in scope, not arguments. -/

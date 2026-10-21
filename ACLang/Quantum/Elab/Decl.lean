@@ -105,7 +105,7 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
       init := ($(← d.app `init)).eval
       step := fun j => match j with $alts:matchAlt*))
   d.emitSystem `ACLang.QIface H E stx
-  modifyEnv (quantumExt.addEntry · (d.ns ++ d.N))
+  modifyEnv (quantumExt.addEntry · (d.ns ++ d.N, ()))
 
 /-! ## Converters -/
 

@@ -150,13 +150,18 @@ partial def forImport : Syntax → Syntax
   | .ident _ raw n pre => .ident .none raw n pre
   | .missing => .missing
 
-/-- Every resource declared so far, by name, with its source. -/
-initialize resourceExt : SimplePersistentEnvExtension (Name × Syntax) (NameMap Syntax) ←
+/-- **A registry**: what was declared, by name. -/
+abbrev Registry (α : Type) := SimplePersistentEnvExtension (Name × α) (NameMap α)
+
+/-- A registry; `strip` makes an entry fit to replay in another file (`forImport` its syntax). -/
+def mkRegistry {α : Type} (strip : α → α) (name : Name := by exact decl_name%) : IO (Registry α) :=
   registerSimplePersistentEnvExtension {
-    addEntryFn := fun m (n, s) => m.insert n s
-    addImportedFn := fun arrs =>
-      arrs.foldl (fun m a => a.foldl (fun m (n, s) => m.insert n (forImport s)) m) {}
-  }
+    name := name
+    addEntryFn := fun m (n, a) => m.insert n a
+    addImportedFn := (·.foldl (fun m a => a.foldl (fun m (n, x) => m.insert n (strip x)) m) {}) }
+
+/-- Every resource declared so far, by name, with its source. -/
+initialize resourceExt : Registry Syntax ← mkRegistry forImport
 
 /-! ## What a guard established: S9 -/
 
