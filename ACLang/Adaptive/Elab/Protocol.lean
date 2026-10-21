@@ -182,7 +182,7 @@ def genTakeover (N : Name) (M : Term) (ps : Array TParty) (HT Wc : Term) (ℓ : 
       k₁ := k₁.push (← at_ x, some (← `(Sum.inl $(← injTerm n ip x))))
       k₂ := k₂.push (← `(Sum.inl (Sum.inl $(← injTerm n ip x))), some (← at_ x))
   let HU ← `($HT ⊕ᵢ $Wc)
-  let par ← nestR Ks (fun a b => `(AC.Converter.par $a $b)) (← `(()))
+  let par ← parI Ks
   emit (← `(command|
     /-- **The takeover**: once a party is actively corrupted, its answers are the ones programmed. -/
     noncomputable def $(mkIdent (N ++ `takeover)) : AC.Converter (C := $M) $HU ($HU ⊕ᵢ $P) :=
@@ -201,120 +201,115 @@ def genTakeover (N : Name) (M : Term) (ps : Array TParty) (HT Wc : Term) (ℓ : 
         (AC.Converter.Transparent.comp $pf (AC.Converter.transparent_relay _ ?_))
       all_goals ports_rfl))
 
+/-- `O ⊕ corruption`: a face with its corruption port. -/
+def withCorr (O : Term) : CommandElabM Term := `(ACLang.CIface.sum $O ACLang.CIface.corruption)
+
+/-- `n` corruption ports side by side. -/
+def corrPorts (M : Term) (n : Nat) : CommandElabM Term := do
+  sumI (← (Array.range n).mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
+
+/-- A party of the corruptible protocol: its engine, its outside and inside, its adversary face, and
+how the programmed reading sees it. -/
+structure Engine where
+  conv : Term
+  out : Term
+  inside : Term
+  adv : Option Term
+  tp : TParty
+  convP : Term
+  outP : Term
+
+/-- **A party corrupted in its own way** (`corrupted:` and handlers): its adversary face `E`; once it is
+corrupted, its handlers there and its overrides of its own, on its state. Returns `E`. -/
+def genCustom (d : ProtocolData) (pd : PartyData) (block : Syntax) (n : Term) : CommandElabM Term := do
+  let (N, M, ns, cn) := (d.N, d.M, d.ns, pd.cn)
+  let its := block[2]!.getArgs
+  for i in its do
+    unless i.isOfKind ``AcSpec.handler || i.isOfKind ``AcSpec.ifaceOne || i.isOfKind ``AcSpec.ifaceMany do
+      throwErrorAt i "a corrupted party has its own face `E` and handlers; its state is the party's"
+  let hs := (its.filter (·.isOfKind ``AcSpec.handler)).map ({ stx := ·, party := pd.name } : _ → Handler)
+  let isAdv (h : Handler) := h.stx[1]!.getId.components.head? == some `E
+  let fE ← customFace block
+  genFace (N ++ cn) M (← instBinders M #[] (fE.questions.flatMap fun q => #[q.payload, q.answer] |>.filterMap id)
+    block) fE
+  let vE ← customView (ns ++ N ++ cn) block
+  let overrides := hs.filter (!isAdv ·)
+  let (over, _) ← matchHandlers pd.outer overrides true block
+  let kept ← pd.handlers.filterM fun h => do
+    let (l, _) ← matchHandlers pd.outer #[h] true block
+    return !over.any fun (o, _) => l.any (·.1.path == o.path)
+  genConv (N ++ cn ++ `corrupted) (.sum pd.parts) pd.outer pd.fields (overrides ++ kept) block
+  genConv (N ++ cn ++ `adv) (.sum pd.parts) vE pd.fields (hs.filter isAdv) block (fill := true)
+  let E ← refTo (ns ++ N ++ cn ++ `E)
+  emit (← `(command|
+    /-- The party's engine, corrupted in its own way: it passes corruption on to the resources
+    below it. -/
+    noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
+      ACLang.CIface.Handler.conv (ACLang.engineInit $(← refTo (ns ++ N ++ cn ++ `init)))
+        (ACLang.CIface.Handler.custom $(← dfltFor E (← vE.leaves)) $n $(← refTo (ns ++ N ++ cn ++ `handler))
+          $(← refTo (ns ++ N ++ cn ++ `corrupted ++ `handler)) $(← refTo (ns ++ N ++ cn ++ `adv ++ `handler)))))
+  return E
+
+/-- A party's engine, corruptible as it says, and its programmed reading if it is active. -/
+def genEngine (d : ProtocolData) (pd : PartyData) : CommandElabM Engine := do
+  let (N, ns, cn) := (d.N, d.ns, pd.cn)
+  let label := Syntax.mkStrLit pd.name.toString
+  let some ci := pd.corr | do
+    let (c, o, u) := (← refTo (ns ++ N ++ cn), ← pd.outer.core, ← `(()))
+    return { conv := c, out := o, inside := ← (View.sum pd.parts).core, adv := none, convP := c, outP := o,
+             tp := { face := ← pd.outer.iface, active := none, dflt := u, adv := u, label } }
+  if pd.quantum then
+    throwErrorAt pd.decl "`{pd.name}` holds quantum data, which a corrupted party cannot leak: its \
+      record would copy it"
+  let active := isActive ci
+  let m ← if active then `(true) else `(false)
+  let O ← pd.outer.iface
+  let dflt ← dfltFor O (← pd.outer.leaves)
+  let n := Syntax.mkNumLit (toString pd.parts.size)
+  let handler ← refTo (ns ++ N ++ cn ++ `handler)
+  let lI ← if ci.isOfKind ``AcSpec.corruptCustom then genCustom d pd ci n else do
+    emit (← `(command|
+      /-- The party's engine, corruptible: it passes corruption on to the resources below it. -/
+      noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
+        ACLang.CIface.Handler.conv (ACLang.engineInit $(← refTo (ns ++ N ++ cn ++ `init)))
+          (ACLang.CIface.Handler.corruptible $m $dflt $n $handler)))
+    `(ACLang.CIface.Handler.leakOf $handler)
+  let conv ← refTo (ns ++ N ++ cn ++ `corruptible)
+  let out ← `((ACLang.CIface.sum $(← withCorr O) $lI).iface)
+  let (convP, outP) ← if !active then pure (conv, out) else do
+    emit (← `(command|
+      /-- The party's engine, programmed: once actively corrupted, its answers are programmed. -/
+      noncomputable def $(mkIdent (N ++ cn ++ `programmed)) :=
+        ACLang.CIface.Handler.conv (ACLang.engineInitP $(← refTo (ns ++ N ++ cn ++ `init)))
+          (ACLang.CIface.Handler.programmed $m $dflt $n $handler)))
+    pure (← refTo (ns ++ N ++ cn ++ `programmed),
+      ← `((ACLang.CIface.sum (ACLang.CIface.sum $(← withCorr O) (ACLang.CIface.program $O)) $lI).iface))
+  return { conv, out, adv := ← `(($lI).iface), convP, outP,
+           inside := ← `((ACLang.CIface.sum $(← (View.sum pd.parts).iface) (ACLang.CIface.corruptions $n)).iface),
+           tp := { face := O, active := some active, dflt, adv := lI, label } }
+
 /-- **The corruptible protocol**, if some party says `corrupted:`: each corruptible party's engine,
 the protocol on the resources below watched (`π.corruptible`), its labels, the proof that it passes
 corruptions on, and, with an actively corruptible party, its programmed reading. -/
 def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
   let (N, M, ns, parties, refs, ps, HT, x) := (d.N, d.M, d.ns, d.parties, d.refs, d.ps, d.HT, d.x)
   if ps.all (·.corr.isNone) then return
-  let mut αcs : Array Term := #[]
-  let mut corrupt : Array (Nat × Name) := #[]
-  let mut advs : Array Term := #[]
-  let mut outsC : Array Term := #[]
-  let mut inIfacesC : Array Term := #[]
+  let es ← ps.mapM (genEngine d)
+  let corrupt := (Array.range ps.size).filter (ps[·]!.corr.isSome)
   -- where each party sits: its parts, as (component, face), and whether it is corruptible
-  let mut seats : Array (Array (Nat × Nat) × Bool) := #[]
-  -- each party as the programmed reading sees it, and its engine there
-  let mut tps : Array TParty := #[]
-  let mut αps : Array Term := #[]
-  let mut outsP : Array Term := #[]
-  let mut customs : Array (Name × Syntax) := #[]
-  for h : ip in [0:ps.size] do
-    let pd := ps[ip]
-    let (p, cn, decl, fields, handlers, parts, outer) :=
-      (pd.name, pd.cn, pd.decl, pd.fields, pd.handlers, pd.parts, pd.outer)
-    if let some ci := pd.corr then
-      if pd.quantum then
-        throwErrorAt decl "`{p}` holds quantum data, which a corrupted party cannot leak: its record \
-          would copy it"
-      let isActive := isActive ci
-      let custom := if ci.isOfKind ``AcSpec.corruptCustom then some ci else none
-      let m ← if isActive then `(true) else `(false)
-      corrupt := corrupt.push (ip, p)
-      let dflt ← dfltFor (← outer.iface) (← outer.leaves)
-      let n := Syntax.mkNumLit (toString parts.size)
-      let lI ← match custom with
-        | none =>
-          emit (← `(command|
-            /-- The party's engine, corruptible: it passes corruption on to the resources below it. -/
-            noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
-              ACLang.CIface.Handler.conv (ACLang.engineInit $(← refTo (ns ++ N ++ cn ++ `init)))
-                (ACLang.CIface.Handler.corruptible $m $dflt $n $(← refTo (ns ++ N ++ cn ++ `handler)))))
-          `(ACLang.CIface.Handler.leakOf $(← refTo (ns ++ N ++ cn ++ `handler)))
-        | some block => do
-          -- its own adversary face; once corrupted, its handlers there and its overrides
-          let its := block[2]!.getArgs
-          for i in its do
-            unless i.isOfKind ``AcSpec.handler || i.isOfKind ``AcSpec.ifaceOne || i.isOfKind ``AcSpec.ifaceMany do
-              throwErrorAt i "a corrupted party has its own face `E` and handlers; its state is the party's"
-          let hs := (its.filter (·.isOfKind ``AcSpec.handler)).map ({ stx := ·, party := p } : _ → Handler)
-          let isAdv (h : Handler) := h.stx[1]!.getId.components.head? == some `E
-          let fE ← customFace block
-          let held := (fE.questions.map fun q => #[q.payload, q.answer]).flatten.filterMap id
-          genFace (N ++ cn) M (← instBinders M #[] held block) fE
-          let vE ← customView (ns ++ N ++ cn) block
-          let overrides := hs.filter (!isAdv ·)
-          let (over, _) ← matchHandlers outer overrides true block
-          let kept ← handlers.filterM fun h => do
-            let (l, _) ← matchHandlers outer #[h] true block
-            return !over.any fun (o, _) => l.any (·.1.path == o.path)
-          genConv (N ++ cn ++ `corrupted) (.sum parts) outer fields (overrides ++ kept) block
-          genConv (N ++ cn ++ `adv) (.sum parts) vE fields (hs.filter isAdv) block (fill := true)
-          let dA ← dfltFor (← refTo (ns ++ N ++ cn ++ `E)) (← vE.leaves)
-          emit (← `(command|
-            /-- The party's engine, corrupted in its own way: it passes corruption on to the
-            resources below it. -/
-            noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
-              ACLang.CIface.Handler.conv (ACLang.engineInit $(← refTo (ns ++ N ++ cn ++ `init)))
-                (ACLang.CIface.Handler.custom $dA $n $(← refTo (ns ++ N ++ cn ++ `handler))
-                  $(← refTo (ns ++ N ++ cn ++ `corrupted ++ `handler))
-                  $(← refTo (ns ++ N ++ cn ++ `adv ++ `handler)))))
-          customs := customs.push (cn, block)
-          refTo (ns ++ N ++ cn ++ `E)
-      αcs := αcs.push (← refTo (ns ++ N ++ cn ++ `corruptible))
-      let face ← outer.iface
-      tps := tps.push { face, active := some isActive, dflt, adv := lI, label := Syntax.mkStrLit p.toString }
-      if isActive then
-        emit (← `(command|
-          /-- The party's engine, programmed: once actively corrupted, its answers are programmed. -/
-          noncomputable def $(mkIdent (N ++ cn ++ `programmed)) :=
-            ACLang.CIface.Handler.conv (ACLang.engineInitP $(← refTo (ns ++ N ++ cn ++ `init)))
-              (ACLang.CIface.Handler.programmed $m $dflt $n $(← refTo (ns ++ N ++ cn ++ `handler)))))
-        αps := αps.push (← refTo (ns ++ N ++ cn ++ `programmed))
-        outsP := outsP.push (← `((ACLang.CIface.sum (ACLang.CIface.sum (ACLang.CIface.sum
-          $(← outer.iface) ACLang.CIface.corruption) (ACLang.CIface.program $(← outer.iface))) $lI).iface))
-      else
-        αps := αps.push (← refTo (ns ++ N ++ cn ++ `corruptible))
-        outsP := outsP.push (← `((ACLang.CIface.sum (ACLang.CIface.sum $(← outer.iface)
-          ACLang.CIface.corruption) $lI).iface))
-      advs := advs.push (← `(($lI).iface))
-      outsC := outsC.push (← `((ACLang.CIface.sum (ACLang.CIface.sum $(← outer.iface)
-        ACLang.CIface.corruption) $lI).iface))
-      inIfacesC := inIfacesC.push (← `((ACLang.CIface.sum $(← (View.sum parts).iface)
-        (ACLang.CIface.corruptions $n)).iface))
-    else
-      αcs := αcs.push (← refTo (ns ++ N ++ cn))
-      outsC := outsC.push (← outer.core)
-      let face ← outer.iface
-      let u ← `(())
-      tps := tps.push { face, active := none, dflt := u, adv := u, label := Syntax.mkStrLit p.toString }
-      αps := αps.push (← refTo (ns ++ N ++ cn))
-      outsP := outsP.push (← outer.core)
-      inIfacesC := inIfacesC.push (← (View.sum parts).core)
-    seats := seats.push (pd.where_, pd.corr.isSome)
+  let seats := ps.map fun pd => (pd.where_, pd.corr.isSome)
+  let tps := es.map (·.tp)
   -- which honest ports corrupt which party: parties are named, the same name the same party
-  let Wc ← nestR (← corrupt.mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
-    (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let Wc ← corrPorts M corrupt.size
   -- the labels of a watched resource: none on its ports, the party on each corruption port; one
   -- claim's labels of what it builds are the next one's of what it assumes, term for term
   let watchedLabel (ps : Array Name) : CommandElabM Term := do
-    let ws ← nestR (← ps.mapM fun p => `(fun _ => some $(Syntax.mkStrLit p.toString)))
-      (fun a b => `(Sum.elim $a $b)) (← `(()))
+    let ws ← elimI (← ps.mapM fun p => `(fun _ => some $(Syntax.mkStrLit p.toString)))
     `(Sum.elim (fun _ => none) $ws)
   emit (← `(command|
     /-- Which honest port corrupts which party. -/
     abbrev $(mkIdent (N ++ `label)) : ($HT ⊕ᵢ $Wc).Port → Option String :=
-      $(← watchedLabel (corrupt.map (·.2)))))
+      $(← watchedLabel (corrupt.map (ps[·]!.name)))))
   -- below: each component, watched at the corruptible parties' faces, with their corruption ports
   let watchedAt (k : Nat) : Array Nat := (Array.range parties.size).filterMap fun ip =>
     let (w, c) := seats[ip]!
@@ -325,9 +320,7 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
       let Hk ← `(($(← refTo (c ++ `H) args)).iface)
       let ws := watchedAt k
       if ws.isEmpty then return Hk
-      let Wk ← nestR (← ws.mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
-        (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-      `($Hk ⊕ᵢ $Wk))
+      `($Hk ⊕ᵢ $(← corrPorts M ws.size)))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let mut altsC : Array (TSyntax ``matchAlt) := #[]
   for h : ip in [0:parties.size] do
@@ -352,36 +345,35 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
         let u ← `(())
         let pc ← injTerm refs.size k (← `(Sum.inr $(← injTerm ws.size iw u)))
         altsC := altsC.push (← `(matchAltExpr| | $qc => $pc))
-  let QC ← nestR inIfacesC (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let QC ← sumI (es.map (·.inside))
   let ρinC ← relabelFn HRc QC altsC
-  let labelIn ← nestR (← (Array.range refs.size).mapM fun k => do
+  let labelIn ← elimI (← (Array.range refs.size).mapM fun k => do
       let ws := sortNat (watchedAt k)
       if ws.isEmpty then `(fun _ => none) else
       let faces := (refs.toList.getD k default).2.2.1.honest
       watchedLabel (ws.map fun fi => faces[fi]!.name))
-    (fun a b => `(Sum.elim $a $b)) (← `(()))
   emit (← `(command|
     /-- Which port below corrupts which party. -/
     abbrev $(mkIdent (N ++ `labelIn)) : ($HRc).Port → Option String := $labelIn))
   -- the corruptible protocol: the parties' outsides regrouped into honest, corruption, adversary
-  let parC ← nestR αcs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
-  let P ← nestR outsC (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let A ← nestR advs (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let parC ← parI (es.map (·.conv))
+  let P ← sumI (es.map (·.out))
+  let A ← sumI (es.filterMap (·.adv))
   emit (← `(command|
     /-- The corruptible protocol, on the resources below watched: each corruptible party's corruption
     port beside the honest ports, its engine's leak beside the others. -/
     noncomputable def $(mkIdent (N ++ `corruptible)) :
         AC.Converter (C := $M) $HRc (($HT ⊕ᵢ $Wc) ⊕ᵢ $A) :=
       AC.Converter.comp (AC.Converter.relay $ρinC) (AC.Converter.comp $parC (AC.Converter.relay
-        $(← relabelOf P (← `(($HT ⊕ᵢ $Wc) ⊕ᵢ $A)) (← regroup parties.size (corrupt.map (·.1)) x) x)))))
+        $(← relabelOf P (← `(($HT ⊕ᵢ $Wc) ⊕ᵢ $A)) (← regroup parties.size corrupt x) x)))))
   -- it passes corruptions on, and nothing else: party by party, then through the relays
-  let pf ← nestR (← (Array.range parties.size).mapM fun ip => do
-      let cn := ps[ip]!.cn
-      if customs.any (·.1 == cn) then
-        `(ACLang.custom_transparent $(Syntax.mkStrLit parties[ip]!.name.toString) _ _ _ _ _ _)
-      else if seats[ip]!.2 then
-        `(ACLang.corruptible_transparent $(Syntax.mkStrLit parties[ip]!.name.toString) _ _ _ _ _)
-      else `(AC.Converter.transparent_none _))
+  let pf ← nestR (← ps.mapM fun pd => do
+      let p := Syntax.mkStrLit pd.name.toString
+      match pd.corr with
+      | some ci =>
+        if ci.isOfKind ``AcSpec.corruptCustom then `(ACLang.custom_transparent $p _ _ _ _ _ _)
+        else `(ACLang.corruptible_transparent $p _ _ _ _ _)
+      | none => `(AC.Converter.transparent_none _))
     (fun a b => `(ACLang.transparent_par $a $b)) (← `(()))
   emit (← `(command|
     /-- **The corruptible protocol passes corruptions on**, and nothing else: answering a party's
@@ -397,8 +389,8 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
   let ℓ ← refTo (ns ++ N ++ `label)
   genTakeover N M tps HT Wc ℓ x
   let Pr ← programsOf M tps
-  let parP ← nestR αps (fun a b => `(AC.Converter.par $a $b)) (← `(()))
-  let PP ← nestR outsP (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let parP ← parI (es.map (·.convP))
+  let PP ← sumI (es.map (·.outP))
   emit (← `(command|
     /-- The protocol, its active parties' engines programmed: the programs beside the adversary
     faces. -/

@@ -95,18 +95,18 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
     tps := tps.push { face := TP, active := some active, dflt, adv := watchI, label }
   let Wc ← nestR (← cIdx.mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let L ← nestR watchIfaces (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let L ← sumI watchIfaces
   -- the faces split apart, each watched or passed on, regrouped: honest, corruption, watched
   let tParts ← faces.mapM fun f => do `(($(← refTo (tc ++ f.name) tArgs)).iface)
-  let split ← relabelId H (← nestR tParts (fun a b => `($a ⊕ᵢ $b)) (← `(())))
-  let par ← nestR κs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
+  let split ← relabelId H (← sumI tParts)
+  let par ← parI κs
   let κ ← `(AC.Converter.comp (AC.Converter.relay $split) (AC.Converter.comp $par (AC.Converter.relay
       $(← relabelOf (← `(_)) (← `(($H ⊕ᵢ $Wc) ⊕ᵢ $L)) (← regroup faces.size cIdx x) x))))
   -- the programmed reading: the active faces programmed, the programs beside the watched faces
   let programmed := if !tps.any (·.active == some true) then none else some fun takeover => do
     let M ← model
     let Pr ← programsOf M tps
-    let parP ← nestR κPs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
+    let parP ← parI κPs
     let PP ← nestR (← tps.mapM fun p => match p.active with
         | some true => `((ACLang.CIface.sum (ACLang.CIface.sum (ACLang.CIface.sum $(p.face)
             ACLang.CIface.corruption) (ACLang.CIface.program $(p.face))) (ACLang.CIface.watch $(p.face))).iface)
@@ -155,9 +155,9 @@ partial def Comp.blockedW (modeOf : Name → Option Bool) (x : Ident) :
   | .pow .. => throwError "a power `[ … ] ^ n` is not watched: copies of a party are not parties"
   | .group ps => do
     let bs ← ps.mapM (·.blockedW modeOf x)
-    return (← nestR (bs.map (·.1)) (fun a b => `(AC.Converter.par $a $b)) (← `(())),
+    return (← parI (bs.map (·.1)),
       .sum (bs.map fun b => (`_part, b.2.1)),
-      ← nestR (bs.map (·.2.2)) (fun a b => `($a ⊕ᵢ $b)) (← `(())))
+      ← sumI (bs.map (·.2.2)))
 
 /-- **`ideal for X := R`**: the ideal world, written out. `R`'s honest faces are the target's `t`,
 with `Corrupt => Corrupted` at each corruptible party, matched by tag; its adversarial face is the
@@ -238,7 +238,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
     let u ← `(())
     let ty ← `(($lI).A $u)
     return ((cn, View.raw #[Leaf.mk [`Leak] (leakQ ty) u false] lI), ← `(($lI).iface))
-  let A ← nestR (engines.map (·.2)) (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let A ← sumI (engines.map (·.2))
   let ER ← `($A ⊕ᵢ $(wR.E))
   -- `ideal for X := …`, or the target watched
   let ov ← (stx[13]!.getArgs.find? (·.isOfKind ``AcSpec.idealDecl)).mapM fun it => do

@@ -81,7 +81,7 @@ partial def Comp.iface (sel : Name) : Comp → CommandElabM Term
   | .leaf _ t => do
     let (c, _, _, args) ← resRef t
     `(($(← refTo (c ++ sel) args)).iface)
-  | .group ps => do nestR (← ps.mapM (·.iface sel)) (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  | .group ps => do sumI (← ps.mapM (·.iface sel))
   | .pow _ c n => do `(AC.Interface.pow $(← c.iface sel) $(⟨n⟩))
 
 /-- The bundle as a converter sees it. -/
@@ -168,9 +168,9 @@ partial def Comp.blocked : Comp → CommandElabM (Term × View × Term)
     return (b, .sum #[(n, v)], ← v.core)
   | .group ps => do
     let bs ← ps.mapM (·.blocked)
-    return (← nestR (bs.map (·.1)) (fun a b => `(AC.Converter.par $a $b)) (← `(())),
+    return (← parI (bs.map (·.1)),
       .sum (bs.map fun b => (`_part, b.2.1)),
-      ← nestR (bs.map (·.2.2)) (fun a b => `($a ⊕ᵢ $b)) (← `(())))
+      ← sumI (bs.map (·.2.2)))
   | .pow _ c n => do
     let (b, v, Z) ← c.blocked
     return (← `(AC.Converter.pow $b $(⟨n⟩)), v, ← `(AC.Interface.pow $Z $(⟨n⟩)))

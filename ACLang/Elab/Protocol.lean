@@ -136,13 +136,13 @@ def elabProtocol (stx : Syntax) : CommandElabM ProtocolData := do
       alts := alts.push (← `(matchAltExpr| | $q => $v))
   let HR ← nestR (← refs.mapM fun (_, (c, _, _, args)) => do `(($(← refTo (c ++ `H) args)).iface))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let Q ← nestR inIfaces (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let Q ← sumI inIfaces
   let ρin ← relabelFn HR Q alts
   let outs ← nestR (← parties.mapM fun f => do `(($(← refTo (tc ++ f.name) tArgs)).iface))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let HT ← `(($(← refTo (tc ++ `H) tArgs)).iface)
   let ρout ← relabelId outs HT
-  let par ← nestR αs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
+  let par ← parI αs
   emit (← `(command|
     /-- The protocol: its parties' converters side by side, the ports regrouped by party. -/
     noncomputable def $(mkIdent N) : AC.Converter (C := $M) $HR $HT :=

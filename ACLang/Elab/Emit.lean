@@ -127,6 +127,16 @@ partial def substNames (m : List (Name × Syntax)) : Syntax → Syntax
   | .node info k args => .node info k (args.map (substNames m))
   | s => s
 
+/-- Interfaces of the core side by side, nested to the right: `P₁ ⊕ᵢ (P₂ ⊕ᵢ …)`. -/
+def sumI (xs : Array Term) : CommandElabM Term := do nestR xs (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+
+/-- Converters side by side, nested to the right. -/
+def parI (xs : Array Term) : CommandElabM Term := do
+  nestR xs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
+
+/-- Labels side by side, nested to the right. -/
+def elimI (xs : Array Term) : CommandElabM Term := do nestR xs (fun a b => `(Sum.elim $a $b)) (← `(()))
+
 /-- A relabelling that is the identity on ports, between interfaces with the same ports. -/
 def relabelId (P Q : Term) : CommandElabM Term :=
   `(({ f := id, hIn := by ports_rfl, hOut := by ports_rfl } : AC.Relabel $P $Q))
