@@ -350,14 +350,29 @@ structure ProtoInfo where
   comps : Array (Name × Syntax)
   target : Syntax
   corrupt : Array (Name × Bool × Name)
+  /-- The parties corrupted in their own way, by converter: their `corrupted:` block. -/
+  custom : Array (Name × Syntax) := #[]
 deriving Inhabited
+
+/-- A custom `corrupted:` block's adversary face `E`. -/
+def customFace (block : Syntax) : CommandElabM Face := do
+  let it ← readItems (block[2]!.getArgs.filter fun i =>
+    i.isOfKind ``AcSpec.ifaceOne || i.isOfKind ``AcSpec.ifaceMany)
+  if it.faces.any (·.name != `E) then
+    throwErrorAt block "a corrupted party's own face, for the adversary, is `E`"
+  return (it.faces.find? (·.name == `E)).getD { name := `E, questions := #[] }
+
+/-- That face, of the converter `N`, as a view. -/
+def customView (N : Name) (block : Syntax) : CommandElabM View := do
+  return .face N `E (← customFace block).questions (← refTo (N ++ `E)) false
 
 /-- Every protocol declared so far. -/
 initialize protocolExt : SimplePersistentEnvExtension (Name × ProtoInfo) (NameMap ProtoInfo) ←
   registerSimplePersistentEnvExtension {
     addEntryFn := fun m (n, i) => m.insert n i
     addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, i) => m.insert n
-      { i with comps := i.comps.map fun (c, t) => (c, forImport t), target := forImport i.target }) m) {}
+      { i with comps := i.comps.map fun (c, t) => (c, forImport t), target := forImport i.target,
+               custom := i.custom.map fun (c, t) => (c, forImport t) }) m) {}
   }
 
 /-- The relabelling that regroups, party by party, `party ⊕ corruption ⊕ adversary` into the honest
@@ -626,6 +641,7 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
   let mut tps : Array TParty := #[]
   let mut αps : Array Term := #[]
   let mut outsP : Array Term := #[]
+  let mut customs : Array (Name × Syntax) := #[]
   for h : ip in [0:parties.size] do
     let p := parties[ip].name
     let some (_, cn, decl) := convs.find? (·.1 == p)
@@ -635,6 +651,7 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
     let mut handlers : Array Handler := #[]
     let mut mode : Option Term := none
     let mut isActive := false
+    let mut custom : Option Syntax := none
     for ci in decl[5]!.getArgs do
       match ci.getKind with
       | ``AcSpec.handler => handlers := handlers.push { stx := ci, party := p }
@@ -644,7 +661,9 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
         let w := if w.isAtom then w else w.getArg 0
         isActive := w.getAtomVal == "active"
         mode := some (← if isActive then `(ACLang.Mode.active) else `(ACLang.Mode.passive))
-      | ``AcSpec.corruptCustom => throwErrorAt ci "custom corruption is not supported yet"
+      | ``AcSpec.corruptCustom =>
+        custom := some ci
+        mode := some (← `(ACLang.Mode.passive))
       | _ => throwErrorAt ci "a converter holds state and handlers"
     -- its inside: the faces at `p` of what the protocol assumes; its outside: the target's
     let mut parts : Array (Name × View) := #[]
@@ -665,13 +684,45 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
       corrupt := corrupt.push (ip, p)
       let dflt ← dfltFor (← outer.iface) (← outer.leaves)
       let n := Syntax.mkNumLit (toString parts.size)
-      emit (← `(command|
-        /-- The party's engine, corruptible: it passes corruption on to the resources below it. -/
-        noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
-          ACLang.CIface.Handler.conv (ACLang.corruptInit $(← refTo (ns ++ N ++ cn ++ `init)))
-            (ACLang.CIface.Handler.corruptible $m $dflt $n $(← refTo (ns ++ N ++ cn ++ `handler)))))
+      let lI ← match custom with
+        | none =>
+          emit (← `(command|
+            /-- The party's engine, corruptible: it passes corruption on to the resources below it. -/
+            noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
+              ACLang.CIface.Handler.conv (ACLang.corruptInit $(← refTo (ns ++ N ++ cn ++ `init)))
+                (ACLang.CIface.Handler.corruptible $m $dflt $n $(← refTo (ns ++ N ++ cn ++ `handler)))))
+          `(ACLang.CIface.Handler.leakOf $(← refTo (ns ++ N ++ cn ++ `handler)))
+        | some block => do
+          -- its own adversary face; once corrupted, its handlers there and its overrides
+          let its := block[2]!.getArgs
+          for i in its do
+            unless i.isOfKind ``AcSpec.handler || i.isOfKind ``AcSpec.ifaceOne || i.isOfKind ``AcSpec.ifaceMany do
+              throwErrorAt i "a corrupted party has its own face `E` and handlers; its state is the party's"
+          let hs := (its.filter (·.isOfKind ``AcSpec.handler)).map ({ stx := ·, party := p } : _ → Handler)
+          let isAdv (h : Handler) := h.stx[1]!.getId.components.head? == some `E
+          let fE ← customFace block
+          let held := (fE.questions.map fun q => #[q.payload, q.answer]).flatten.filterMap id
+          genFace (N ++ cn) M (← instBinders M #[] held block) #[] fE
+          let vE ← customView (ns ++ N ++ cn) block
+          let overrides := hs.filter (!isAdv ·)
+          let (over, _) ← matchHandlers outer overrides true block
+          let kept ← handlers.filterM fun h => do
+            let (l, _) ← matchHandlers outer #[h] true block
+            return !over.any fun (o, _) => l.any (·.1.path == o.path)
+          genConv (N ++ cn ++ `corrupted) (.sum parts) outer fields (overrides ++ kept) block
+          genConv (N ++ cn ++ `adv) (.sum parts) vE fields (hs.filter isAdv) block (fill := true)
+          let dA ← dfltFor (← refTo (ns ++ N ++ cn ++ `E)) (← vE.leaves)
+          emit (← `(command|
+            /-- The party's engine, corrupted in its own way: it passes corruption on to the
+            resources below it. -/
+            noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
+              ACLang.CIface.Handler.conv (ACLang.customInit $(← refTo (ns ++ N ++ cn ++ `init)))
+                (ACLang.CIface.Handler.custom $dA $n $(← refTo (ns ++ N ++ cn ++ `handler))
+                  $(← refTo (ns ++ N ++ cn ++ `corrupted ++ `handler))
+                  $(← refTo (ns ++ N ++ cn ++ `adv ++ `handler)))))
+          customs := customs.push (cn, block)
+          refTo (ns ++ N ++ cn ++ `E)
       αcs := αcs.push (← refTo (ns ++ N ++ cn ++ `corruptible))
-      let lI ← `(ACLang.CIface.Handler.leakOf $(← refTo (ns ++ N ++ cn ++ `handler)))
       let face ← outer.iface
       tps := tps.push { face, active := some isActive, dflt, adv := lI, label := Syntax.mkStrLit p.toString }
       if isActive then
@@ -728,7 +779,7 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
     /-- The protocol: its parties' converters side by side, the ports regrouped by party. -/
     noncomputable def $(mkIdent N) : AC.Converter (C := $M) $HR $HT :=
       AC.Converter.comp (AC.Converter.relay $ρin) (AC.Converter.comp $par (AC.Converter.relay $ρout))))
-  let info : ProtoInfo := { comps, target := tStx, corrupt := ← corrupt.mapM fun (_, p) => do
+  let info : ProtoInfo := { comps, target := tStx, custom := customs, corrupt := ← corrupt.mapM fun (_, p) => do
     let some (_, cn, decl) := convs.find? (·.1 == p) | throwError "internal"
     let active := decl[5]!.getArgs.any fun ci => ci.isOfKind ``AcSpec.corruptPreset &&
       (let w := ci.getArg 2; let w := if w.isAtom then w else w.getArg 0; w.getAtomVal == "active")
@@ -815,7 +866,10 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
           AC.Relabel $P (($HT ⊕ᵢ $Wc) ⊕ᵢ $A))))))
   -- it passes corruptions on, and nothing else: party by party, then through the relays
   let pf ← nestR (← (Array.range parties.size).mapM fun ip => do
-      if seats[ip]!.2 then
+      let some (_, cn, _) := convs.find? (·.1 == parties[ip]!.name) | throwError "internal"
+      if customs.any (·.1 == cn) then
+        `(ACLang.custom_transparent $(Syntax.mkStrLit parties[ip]!.name.toString) _ _ _ _ _ _)
+      else if seats[ip]!.2 then
         `(ACLang.corruptible_transparent $(Syntax.mkStrLit parties[ip]!.name.toString) _ _ _ _ _)
       else `(AC.Converter.transparent_none _))
     (fun a b => `(ACLang.transparent_par $a $b)) (← `(()))

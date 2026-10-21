@@ -239,6 +239,9 @@ inductive ClaimKind
   | plain
   /-- Against CC-adaptive corruption, by the corruptible protocol named. -/
   | adaptive (protocol : Name)
+  /-- The same, its ideal world written out (`ideal for X`): it builds no watched resource, so
+  nothing follows it in sequence. -/
+  | written (protocol : Name)
   | other
 deriving Inhabited, BEq
 
@@ -426,6 +429,48 @@ partial def Comp.blockedW (modeOf : Name → Option Bool) (x : Ident) :
       .sum (bs.map fun b => (`_part, b.2.1)),
       ← nestR (bs.map (·.2.2)) (fun a b => `($a ⊕ᵢ $b)) (← `(())))
 
+/-- **`ideal for X := R`**: the ideal world, written out. `R`'s honest faces are the target's `t`,
+with `Corrupt => Corrupted` at each corruptible party, matched by tag; its adversarial face is the
+simulator's. Returns the world, relayed to the target's honest ports `H` and corruption ports; its
+adversarial interface; and that face, as the simulator sees it. -/
+def idealFor (it t : Syntax) (n : Name) (modeOf : Name → Option Bool) (H : Term) (x : Ident) :
+    CommandElabM (Term × Term × View × Syntax) := do
+  unless it[2]!.getId == `X do throwErrorAt it[2]! "the honest set is called `X`"
+  let .leaf _ r ← readRes it[4]! | throwErrorAt it[4]! "the ideal world is one resource"
+  let (tc, tIt, _, _) ← resRef t
+  let (rc, rIt, _, rArgs) ← resRef r
+  let (tf, rf) := (tIt.honest, rIt.honest)
+  unless rf.size == tf.size do throwErrorAt r "`{rc}` has the faces `{tc}` has, and no others"
+  let cIdx := (Array.range tf.size).filter fun i => (modeOf tf[i]!.name).isSome
+  let port (c : Name) (f : Face) (tag : Name) : Term :=
+    mkIdent (`_root_ ++ f.owner.getD c ++ f.name ++ `Tag ++ tag)
+  let mut alts : Array (Term × Option Term) := #[]
+  for h : fi in [0:tf.size] do
+    let f := tf[fi]
+    let some ri := rf.findIdx? (·.name == f.name) | throwErrorAt r "`{rc}` has no face `{f.name}`"
+    let g := rf[ri]!
+    let ic := cIdx.findIdx? (· == fi)
+    let want := f.questions.map (·.tag) ++ (if ic.isSome then #[`Corrupt] else #[])
+    for q in g.questions do
+      unless want.contains q.tag do throwErrorAt r "`{rc}.{f.name}.{q.tag}` is not a question of \
+        `{tc}.{f.name}`, nor its corruption"
+    for w in want do
+      unless g.questions.any (·.tag == w) do throwErrorAt r "`{rc}.{f.name}` has no question `{w}`"
+    let rPort (tag : Name) : CommandElabM Term := do
+      `(Sum.inl $(← injTerm rf.size ri (port rc g tag)))
+    for q in f.questions do
+      let p ← `(Sum.inl (Sum.inl $(← injTerm tf.size fi (port tc f q.tag))))
+      alts := alts.push (p, some (← rPort q.tag))
+    if let some ic := ic then
+      let p ← `(Sum.inl (Sum.inr $(← injTerm cIdx.size ic (← `(())))))
+      alts := alts.push (p, some (← rPort `Corrupt))
+  let e ← `(Sum.inr $x)
+  alts := alts.push (e, some e)
+  let RE ← `(($(← refTo (rc ++ `E) rArgs)).iface)
+  let rel ← relabelOf (← `(($(← refTo (rc ++ `H) rArgs)).iface ⊕ᵢ $RE)) (← `($H ⊕ᵢ $RE)) alts x
+  return (← `(AC.Converter.comp $(← refTo rc rArgs) (AC.Converter.relay $rel)), RE,
+    .sum #[(n, ← faceOfRef r .eve)], r)
+
 /-- **Elaborate `claim c : R -[ π, e ]-> T against … where …`**: a construction against an
 adversary model (`AC.AdvConstructs`, or `AC.UCAdaptiveConstructs` for `uc`).
 
@@ -455,6 +500,10 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   -- the parties' engines: each one's leak
   let leakQ (ty : Term) : Question := { tag := `Leak, payload := none, reply := `Log, answer := some ty, ref := .missing }
   let engines ← info.corrupt.mapM fun (_, _, cn) => do
+    -- a party corrupted in its own way: its own face
+    if let some (_, block) := info.custom.find? (·.1 == cn) then
+      let v ← customView (protoC ++ cn) block
+      return ((cn, v), ← `(($(← refTo (protoC ++ cn ++ `E))).iface))
     let lI ← `(ACLang.CIface.Handler.leakOf $(← refTo (protoC ++ cn ++ `handler)))
     let u ← `(())
     let ty ← `(($lI).A $u)
@@ -463,7 +512,17 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   let nc := engines.size
   let advPats ← (Array.range nc).mapM fun ic => injTerm nc ic x
   let ER ← `($A ⊕ᵢ $(wR.E))
-  let (HF, EF) := (wT.H, wT.E)
+  -- `ideal for X := …`, or the target watched
+  let ov ← (stx[13]!.getArgs.find? (·.isOfKind ``AcSpec.idealDecl)).mapM fun it => do
+    if uc then throwErrorAt it "a UC claim's ideal world is one for every honest set: no `ideal for X`"
+    idealFor it tComp[2]! tName modeOf wT.H x
+  if let (some (cn, _), none) := (info.custom[0]?, ov) then
+    throwErrorAt stx "`{protoC}.{cn}` is corrupted in its own way, so what the ideal world reveals \
+      is not derived: write it, `ideal for X := …`"
+  let (HF, EF) := (wT.H, (ov.map (·.2.1)).getD wT.E)
+  let (tEve, tPats) := match ov with
+    | some (_, _, v, _) => (v, #[(x : Term)])
+    | none => (wT.eve, wT.epats)
   let Xi := mkIdent `X
   let Xb : Array (TSyntax ``bracketedBinder) ←
     if uc then pure #[] else pure #[← `(bracketedBinderF| ($Xi : Set String))]
@@ -471,7 +530,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   emit (← `(command|
     /-- The ideal world: the target, its faces at the corruptible parties watched. -/
     noncomputable def $(mkIdent (N ++ `ideal)) $Xb* :
-        AC.Converter (C := $(← model)) AC.Interface.empty ($HF ⊕ᵢ $EF) := $(wT.world)))
+        AC.Converter (C := $(← model)) AC.Interface.empty ($HF ⊕ᵢ $EF) := $((ov.map (·.1)).getD wT.world)))
   emit (← `(command|
     /-- The real world: the corruptible protocol, on the assumed resources watched. -/
     noncomputable def $(mkIdent (N ++ `real)) $Xb* :
@@ -494,12 +553,12 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   let outer : View := .sum #[(`_adv, .sum (engines.map (·.1))), (`_eve, wR.eve)]
   let simParams ← if uc then pure #[] else
     pure #[Xb[0]!.raw, (← `(bracketedBinderF| [DecidablePred (· ∈ $Xi)])).raw]
-  let (inside, wrap) ← simInside (← wT.eve.core) wT.eve
+  let (inside, wrap) ← simInside (← tEve.core) tEve
     (if skip then none else (optGroup simIt[3]!).map (·[1]!))
   genConv (N ++ `sim) inside outer fields handlers simIt (params := simParams) (fill := skip)
   let outPats := (← advPats.mapM fun p => `(Sum.inl $p)) ++ (← wR.epats.mapM fun p => `(Sum.inr $p))
-  let σ ← `(AC.Converter.comp (AC.Converter.relay $(← relabelId EF (← wT.eve.core)
-      wT.epats)) (AC.Converter.comp $(← wrap (← refTo (ns ++ N ++ `sim) Xarg))
+  let σ ← `(AC.Converter.comp (AC.Converter.relay $(← relabelId EF (← tEve.core)
+      tPats)) (AC.Converter.comp $(← wrap (← refTo (ns ++ N ++ `sim) Xarg))
       (AC.Converter.relay $(← relabelId (← outer.core) ER outPats))))
   -- nobody attacking: the adversary faces idle; the resources blocked as in any claim
   let (βs, zView, Z) ← R.blockedW modeOf x
@@ -511,10 +570,15 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
       $(← relabelId Z (← zView.core) (← R.pats x))) $(← refTo (ns ++ N ++ `adapter))))
   let βR ← `(AC.Converter.comp (AC.Converter.par (ACLang.idle $A) $βs)
       (AC.Converter.comp (AC.Converter.relay (AC.Relabel.leftUnitor _)) $(← refTo (ns ++ N ++ `zeta))))
-  let βF ← match wT.L with
-    | some L => `(AC.Converter.comp (AC.Converter.par (ACLang.idle $L) $βT)
+  let βF ← match ov, wT.L with
+    | some (_, _, _, r), _ => do
+      -- the ideal world's own blocking converter, adapted to the target's benign outside
+      let (βI, zI) ← blockingFor r
+      genAdapter (N ++ `adapterIdeal) zI zT
+      `(AC.Converter.comp $βI $(← refTo (ns ++ N ++ `adapterIdeal)))
+    | none, some L => `(AC.Converter.comp (AC.Converter.par (ACLang.idle $L) $βT)
         (AC.Converter.relay (AC.Relabel.leftUnitor $Zt)))
-    | none => pure βT
+    | none, none => pure βT
   -- the errors: a reduction, for honest set `X`, sees what the distinguisher sees
   let reductions := stx[13]!.getArgs.filter (·.isOfKind ``AcSpec.redDecl)
   let reduction (rn : Name) (avail : Bool) : CommandElabM Term := do
@@ -562,16 +626,19 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
       `(AC.UCAdaptiveConstructs (C := $(← model)) $ℓ $Zs $real $ideal $βR $βF $σ $εa $εs)
     else
       let model ← if adv.isOfKind ``AcSpec.advStatic then `(AC.AdvModel.Static) else `(AC.AdvModel.Adaptive)
-      `(AC.AdvConstructs (C := $(← ACLang.Elab.model)) (ER := fun _ => $ER) (EF := fun _ => $EF)
-        ($model $ℓ $Zs) $ℓ (fun $Xi => $real) (fun $Xi => $ideal) (fun _ => $βR) (fun _ => $βF)
+      -- a written ideal world may depend on the honest set
+      let Xo : Term := if ov.isSome then Xi else ⟨mkHole .missing⟩
+      `(AC.AdvConstructs (C := $(← ACLang.Elab.model)) (ER := fun _ => $ER) (EF := fun $Xo => $EF)
+        ($model $ℓ $Zs) $ℓ (fun $Xi => $real) (fun $Xi => $ideal) (fun _ => $βR) (fun $Xo => $βF)
         $(← dec σ) $(← dec εa) $(← dec εs))
   emit (← `(command|
     /-- The claim's statement: against the adversary model, the protocol constructs what it builds. -/
     noncomputable def $(mkIdent (N ++ `statement)) : Prop := $stmt))
-  let kind := if uc || adv.isOfKind ``AcSpec.advStatic then ClaimKind.other else .adaptive protoC
+  let kind := if uc || adv.isOfKind ``AcSpec.advStatic then ClaimKind.other
+    else if ov.isSome then .written protoC else .adaptive protoC
   modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp, kind))
   -- the programmed reading: secure as soon as the claim is
-  if let (.adaptive _, some prog) := (kind, wT.programmed) then
+  if let (.adaptive _, some prog, none) := (kind, wT.programmed, ov) then
     let takeover ← refTo (protoC ++ `takeover)
     let (Pr, idealP, stmtI, pfI) ← prog takeover
     let M ← model
