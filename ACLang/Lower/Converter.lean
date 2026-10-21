@@ -392,14 +392,16 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
   -- which honest ports corrupt which party: parties are named, the same name the same party
   let Wc ← nestR (← corrupt.mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let labelAlts ← (Array.range corrupt.size).mapM fun ic => do
-    `(matchAltExpr| | .inr $(← injTerm corrupt.size ic (← `(_))) =>
-        some $(Syntax.mkStrLit corrupt[ic]!.2.toString))
+  -- the labels of a watched resource: none on its ports, the party on each corruption port; one
+  -- claim's labels of what it builds are the next one's of what it assumes, term for term
+  let watchedLabel (ps : Array Name) : CommandElabM Term := do
+    let ws ← nestR (← ps.mapM fun p => `(fun _ => some $(Syntax.mkStrLit p.toString)))
+      (fun a b => `(Sum.elim $a $b)) (← `(()))
+    `(Sum.elim (fun _ => none) $ws)
   emit (← `(command|
     /-- Which honest port corrupts which party. -/
-    def $(mkIdent (N ++ `label)) : ($HT ⊕ᵢ $Wc).Port → Option String
-      | .inl _ => none
-      $labelAlts:matchAlt*))
+    abbrev $(mkIdent (N ++ `label)) : ($HT ⊕ᵢ $Wc).Port → Option String :=
+      $(← watchedLabel (corrupt.map (·.2)))))
   -- below: each component, watched at the corruptible parties' faces, with their corruption ports
   let watchedAt (k : Nat) : Array Nat := (Array.range parties.size).filterMap fun ip =>
     let (w, c) := seats[ip]!
@@ -416,7 +418,6 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let mut altsC : Array (TSyntax ``matchAlt) := #[]
   let mut proofsC : Array (TSyntax ``matchAlt) := #[]
-  let mut labelInAlts : Array (TSyntax ``matchAlt) := #[]
   for h : ip in [0:parties.size] do
     let (where_, c) := seats[ip]!
     if where_.isEmpty then
@@ -441,16 +442,18 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
         let pc ← injTerm refs.size k (← `(Sum.inr $(← injTerm ws.size iw u)))
         altsC := altsC.push (← `(matchAltExpr| | $qc => $pc))
         proofsC := proofsC.push (← `(matchAltExpr| | $qc => rfl))
-        labelInAlts := labelInAlts.push (← `(matchAltExpr| | $pc =>
-          some $(Syntax.mkStrLit parties[ip].name.toString)))
   let QC ← nestR inIfacesC (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let ρinC ← `(({ f := fun $altsC:matchAlt*, hIn := fun $proofsC:matchAlt*, hOut := fun $proofsC:matchAlt* } :
     AC.Relabel $HRc $QC))
+  let labelIn ← nestR (← (Array.range refs.size).mapM fun k => do
+      let ws := sortNat (watchedAt k)
+      if ws.isEmpty then `(fun _ => none) else
+      let faces := (refs.toList.getD k default).2.2.1.honest
+      watchedLabel (ws.map fun fi => faces[fi]!.name))
+    (fun a b => `(Sum.elim $a $b)) (← `(()))
   emit (← `(command|
     /-- Which port below corrupts which party. -/
-    def $(mkIdent (N ++ `labelIn)) : ($HRc).Port → Option String
-      $labelInAlts:matchAlt*
-      | _ => none))
+    abbrev $(mkIdent (N ++ `labelIn)) : ($HRc).Port → Option String := $labelIn))
   -- the corruptible protocol: the parties' outsides regrouped into honest, corruption, adversary
   let parC ← nestR αcs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
   let (fAlts, pAlts) ← regroup parties.size (corrupt.map (·.1)) x
@@ -464,5 +467,21 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
       AC.Converter.comp (AC.Converter.relay $ρinC) (AC.Converter.comp $parC (AC.Converter.relay
         ({ f := fun $fAlts:matchAlt*, hIn := fun $pAlts:matchAlt*, hOut := fun $pAlts:matchAlt* } :
           AC.Relabel $P (($HT ⊕ᵢ $Wc) ⊕ᵢ $A))))))
+  -- it passes corruptions on, and nothing else: party by party, then through the relays
+  let pf ← nestR (← (Array.range parties.size).mapM fun ip => do
+      if seats[ip]!.2 then
+        `(ACLang.corruptible_transparent $(Syntax.mkStrLit parties[ip]!.name.toString) _ _ _ _ _)
+      else `(AC.Converter.transparent_none _))
+    (fun a b => `(ACLang.transparent_par $a $b)) (← `(()))
+  emit (← `(command|
+    /-- **The corruptible protocol passes corruptions on**, and nothing else: answering a party's
+    corruption port it corrupts that party below, and any other question corrupts nobody. -/
+    theorem $(mkIdent (N ++ `transparent)) :
+        ($(← refTo (ns ++ N ++ `corruptible))).Transparent $(← refTo (ns ++ N ++ `labelIn))
+          (AC.honestLabels $(← refTo (ns ++ N ++ `label)) $A) := by
+      refine AC.Converter.Transparent.comp (AC.Converter.transparent_relay _ ?_)
+        (AC.Converter.Transparent.comp $pf (AC.Converter.transparent_relay _ ?_))
+      · exact fun $proofsC:matchAlt*
+      · exact fun $pAlts:matchAlt*))
 
 end ACLang.Elab

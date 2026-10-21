@@ -82,6 +82,8 @@ structure Part where
   zeta : Term
   /-- Against adaptive corruption: that its adversary structure is closed downwards. -/
   adv : Option Term := none
+  /-- Against adaptive corruption, a single claim: its corruptible protocol. -/
+  protocol : Option Name := none
 
 /-- Restate a composite's blocking converters in the shape the next joint needs: the assumed side
 `blocked assumed ; ζ`, the target side `blocked target`; equal in `SysQ`, by `sysq`. -/
@@ -108,8 +110,25 @@ partial def fold (hs : Hyps) (bundle : Comp) (p : Syntax) : CommandElabM (Hyps �
   | ``AcSpec.pSeq =>
     let (hs, a) ← fold hs bundle p[0]!
     let (hs, b) ← fold hs a.target p[2]!
-    if a.adv.isSome || b.adv.isSome then
-      throwErrorAt p "`;` over adaptive claims is not supported yet"
+    match a.adv, b.adv with
+    | some da, some db =>
+      -- HLM Lemma 3(1): the second step's protocol on the first's real world, the adversary
+      -- structures intersected; the second step's blocking restated as `seq` reads it
+      let some proto := b.protocol
+        | throwErrorAt p[2]! "after `;` against adaptive corruption comes one claim"
+      let γ ← `(AC.Converter.comp (AC.Converter.par (ACLang.idle _) (AC.Converter.id _))
+        (AC.Converter.comp (AC.Converter.relay (AC.Relabel.leftUnitor _)) $(b.zeta)))
+      let mono (h : Term) (sub : Term) : CommandElabM Term :=
+        `(AC.AdvConstructs.mono $h (ACLang.adaptive_le _ $sub) (fun _ _ => le_rfl) (fun _ _ => le_rfl))
+      let h₁ ← mono a.proof (← `(Set.inter_subset_left))
+      let h₂ ← mono (← `(ACLang.AdvConstructs.congr_block $(b.proof)
+        (fun _ => AC.Converter.q_eq_q.1 (by sysq)) (fun _ => AC.Converter.Equiv.refl _)))
+        (← `(Set.inter_subset_right))
+      let dc ← `(ACLang.downClosed_inter $da $db)
+      let proof ← `(AC.AdvConstructs.seq (γ := $γ) $dc $(← refTo (proto ++ `transparent)) $h₁ $h₂)
+      return (hs, { proof, assumed := a.assumed, target := b.target, zeta := b.zeta, adv := some dc })
+    | none, none => pure ()
+    | _, _ => throwErrorAt p "`;` composes adaptive claims with adaptive claims, plain with plain"
     let zeta ← `(AC.Converter.comp $(a.zeta) $(b.zeta))
     let proof ← normalize a.assumed b.target zeta <| ← `(AC.ConstructsAgainst.seq (𝒟a := Set.univ)
       (𝒟s := Set.univ) (ACLang.ConstructsAgainst.retarget (𝒟a' := Set.univ) $(a.proof) $(b.zeta))
@@ -126,8 +145,7 @@ partial def fold (hs : Hyps) (bundle : Comp) (p : Syntax) : CommandElabM (Hyps �
     | some da, some db =>
       -- side by side against both adversary structures: their intersection
       let proof ← `(AC.AdvConstructs.par $da $db $(a.proof) $(b.proof))
-      let dc ← `(fun _ _ h ht => ⟨$da h ht.1, $db h ht.2⟩)
-      return (hs, { proof, assumed, target, zeta, adv := some dc })
+      return (hs, { proof, assumed, target, zeta, adv := some (← `(ACLang.downClosed_inter $da $db)) })
     | none, none => pure ()
     | _, _ => throwErrorAt p "`‖` composes adaptive claims with adaptive claims, plain with plain"
     let proof ← normalize assumed target zeta <| ← `(AC.ConstructsAgainst.par (𝒟a := Set.univ)
@@ -147,7 +165,10 @@ partial def foldStep (hs : Hyps) (bundle : Comp) (s : Syntax) : CommandElabM (Hy
   if kind == .other then
     throwErrorAt s[0]! "`{c}` is against a static or UC adversary, which does not compose: \
       a pipeline composes CC-adaptive claims (`against adaptive`)"
-  let adv ← if kind == .adaptive then some <$> `(ACLang.downClosed_downClosure _) else pure none
+  let (adv, protocol) ← match kind with
+    | .adaptive π => pure (some (← `(ACLang.downClosed_downClosure _)),
+        if π.isAnonymous then none else some π)
+    | _ => pure (none, none)
   let assumed ← readRes rStx
   let target ← readComp tStx
   let (hs, h) ← hypFor hs c
@@ -156,7 +177,7 @@ partial def foldStep (hs : Hyps) (bundle : Comp) (s : Syntax) : CommandElabM (Hy
   | none =>
     unless assumed.same bundle do
       throwErrorAt s "S10: `{c}` assumes `{assumed.show}`, here `{bundle.show}`"
-    return (hs, { proof := h, assumed, target, zeta, adv })
+    return (hs, { proof := h, assumed, target, zeta, adv, protocol })
   | some on =>
     -- the step applies to the bundle's first part; the rest is carried alongside
     let o := on[1]!
@@ -218,6 +239,6 @@ def elabClaimPipe (stx : Syntax) : CommandElabM Unit := do
       (fun $hsV:ident : $conj => $body) $tuple))
   emit (← `(command| noncomputable def $(mkIdent (N ++ `zeta)) := $(part.zeta)))
   modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp,
-    if part.adv.isSome then .adaptive else .plain))
+    if part.adv.isSome then .adaptive .anonymous else .plain))
 
 end ACLang.Elab

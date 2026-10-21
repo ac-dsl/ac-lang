@@ -199,7 +199,11 @@ def genAdapter (N : Name) (inner outer : View) : CommandElabM Unit := do
 
 /-- What a claim is against: nobody corrupted, CC-adaptive corruption, or a model that does not
 compose (static, UC). -/
-inductive ClaimKind | plain | adaptive | other
+inductive ClaimKind
+  | plain
+  /-- Against CC-adaptive corruption, by the corruptible protocol named. -/
+  | adaptive (protocol : Name)
+  | other
 deriving Inhabited, BEq
 
 /-- Every claim declared so far: what it assumes, what it builds (a component), and its kind. -/
@@ -494,7 +498,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   emit (← `(command|
     /-- The claim's statement: against the adversary model, the protocol constructs what it builds. -/
     noncomputable def $(mkIdent (N ++ `statement)) : Prop := $stmt))
-  let kind := if uc || adv.isOfKind ``AcSpec.advStatic then ClaimKind.other else .adaptive
+  let kind := if uc || adv.isOfKind ``AcSpec.advStatic then ClaimKind.other else .adaptive protoC
   modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp, kind))
 
 /-- **Elaborate `claim c : R -[ π, e ]-> T where …`**. -/

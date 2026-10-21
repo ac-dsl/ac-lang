@@ -77,6 +77,39 @@ protocol framedC := relayC_adaptive on wire
 claim framedC_secure :
   [ wire : WIRE M, other : WIRE M ] -[ framedC ]-> [ box : BOX M, other : WIRE M ]
 
+-- A second step, its parties corruptible alike: claims against adaptive corruption compose in
+-- sequence, the first one's ideal world the second one's assumption.
+protocol passC where
+  assumes box : BOX M
+  builds  box : BOX M
+  converter alice at A :=
+    on out.Send m =>
+      box.Send m
+      reply out.Sent
+    corrupted: active
+  converter bob at B :=
+    on out.Receive =>
+      x <- box.Receive
+      reply out.Got x
+    corrupted: passive
+
+claim passC_adaptive : [ box : BOX M ] -[ passC, 0 ]-> box : BOX M
+  against adaptive { {A}, {B} }
+where
+  simulator sim for X := skip
+
+protocol twiceC := relayC_adaptive ; passC_adaptive
+
+claim twiceC_secure : [ wire : WIRE M ] -[ twiceC ]-> box : BOX M
+
+example (h₁ : relayC_adaptive.statement M) (h₂ : passC_adaptive.statement M) :
+    twiceC_secure.statement M :=
+  twiceC_secure.proof M h₁ h₂
+
+
+
+
+
 claim relayC_static : [ wire : WIRE M ] -[ relayC, 0 ]-> box : BOX M
   against static { {A} }
 where

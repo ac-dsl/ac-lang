@@ -94,4 +94,14 @@ theorem CIface.Handler.conv_transparent {O : CIface C} {Ts : List (RegTy C)}
   within_readVals _ fun x => Eff.within_toProg _ (Set.empty_subset _) (hh j x.1 x.2)
     fun _ _ hs => hs
 
+
+
+omit [Classical C] in
+/-- Converters side by side, each transparent, are transparent. -/
+theorem transparent_par {P Q P' Q' : Interface C} {ℓP : P.Port → Option ι} {ℓQ : Q.Port → Option ι}
+    {ℓP' : P'.Port → Option ι} {ℓQ' : Q'.Port → Option ι} {α : Converter P Q} {β : Converter P' Q'}
+    (hα : α.Transparent ℓP ℓQ) (hβ : β.Transparent ℓP' ℓQ') :
+    (α.par β).Transparent (Sum.elim ℓP ℓP') (Sum.elim ℓQ ℓQ') :=
+  hα.parL.comp hβ.parR
+
 end ACLang
