@@ -110,6 +110,34 @@ example (h₁ : relayC_adaptive.statement M) (h₂ : passC_adaptive.statement M)
 
 
 
+-- A party corruptible differently on the two sides of a joint does not compose.
+protocol passP where
+  assumes box : BOX M
+  builds  box : BOX M
+  converter alice at A :=
+    on out.Send m =>
+      box.Send m
+      reply out.Sent
+    corrupted: passive
+  converter bob at B :=
+    on out.Receive =>
+      x <- box.Receive
+      reply out.Got x
+    corrupted: passive
+
+claim passP_adaptive : [ box : BOX M ] -[ passP, 0 ]-> box : BOX M
+  against adaptive { {A}, {B} }
+where
+  simulator sim for X := skip
+
+protocol twiceP := relayC_adaptive ; passP_adaptive
+
+/--
+error: S10: `A` is corrupted actively by `ACLangTest.Protocol.relayC` but passively by `ACLangTest.Protocol.passP`
+-/
+#guard_msgs in
+claim twiceP_secure : [ wire : WIRE M ] -[ twiceP ]-> box : BOX M
+
 claim relayC_static : [ wire : WIRE M ] -[ relayC, 0 ]-> box : BOX M
   against static { {A} }
 where
