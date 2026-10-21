@@ -8,6 +8,7 @@ import ACLangTest.Model.KlPMF
 import ACLangTest.Model.KlPMFEff
 import ACLangTest.Bench.Coin
 import ACLangTest.Bench.Wide
+import ACLangTest.Bench.Protocol
 import ACLangTest.Lang.Grammar
 import ACLangTest.Lang.Resource
 import ACLangTest.Lang.AnyModel

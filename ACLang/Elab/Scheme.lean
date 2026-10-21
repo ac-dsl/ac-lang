@@ -17,7 +17,7 @@ brings a scheme declared elsewhere into scope.
 
 An algorithm a declaration does not use is not an unused variable: the file's linter for those is off.
 -/
-import ACLang.Lower.Resource
+import ACLang.Elab.Resource
 
 namespace ACLang.Elab
 

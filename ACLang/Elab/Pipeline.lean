@@ -25,7 +25,7 @@ claim's proof. Nothing is assumed beyond the steps' own claims.
 alike; names only address components. Composites put their blocking converters in shapes equal to,
 but not the same as, the next joint's; `congr_block` restates them, and `sysq` proves the equation.
 -/
-import ACLang.Lower.Claim
+import ACLang.Elab.Claim
 import ACLang.Target.Compose
 
 namespace ACLang.Elab

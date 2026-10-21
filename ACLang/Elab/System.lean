@@ -14,7 +14,7 @@ assumed, built, compared in an assumption and run on, like any resource.
 Its ports are those of what `π` builds (`Face.owner`). A system takes the variables in scope, not
 arguments.
 -/
-import ACLang.Lower.Claim
+import ACLang.Elab.Claim
 
 namespace ACLang.Elab
 

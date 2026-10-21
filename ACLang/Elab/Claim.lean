@@ -24,7 +24,7 @@ Classical code asks at the ports of one classical interface, while the core pair
 the two are the same ports, and the relays between them (`relabelId`) are proved port by port by
 `rfl`.
 -/
-import ACLang.Lower.Converter
+import ACLang.Elab.Converter
 import ACLang.Target.Compose
 import ACLang.Target.Pow
 

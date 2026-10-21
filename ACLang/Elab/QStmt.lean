@@ -20,7 +20,7 @@ a measurement. One that takes no quantum value is a preparation.
 The state of such a declaration is `ctx (regs Ts ++ Q)`: its classical fields' registers, then its
 quantum fields. A question at a hybrid port is `ctx (reg Q :: QIn)`, at a classical one `reg Q`.
 -/
-import ACLang.Lower.Stmt
+import ACLang.Elab.Stmt
 import ACLang.Target.Hybrid
 
 namespace ACLang.Elab

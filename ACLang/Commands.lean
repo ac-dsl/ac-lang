@@ -4,9 +4,9 @@
 Every command of the language, bound to its elaborator. There is one elaborator per command: the
 language has one meaning, in whatever model the file names with `model M`.
 -/
-import ACLang.Lower.Pipeline
-import ACLang.Lower.Scheme
-import ACLang.Lower.System
+import ACLang.Elab.Pipeline
+import ACLang.Elab.Scheme
+import ACLang.Elab.System
 
 namespace AcSpec
 

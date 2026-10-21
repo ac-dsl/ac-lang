@@ -21,7 +21,7 @@ parameter needs `CanHold M τ`; a parameter drawn uniformly, `Fintype` and `None
 used as a table key or tested for membership, `DecidableEq`. They become instance arguments of every
 generated definition, so a user of `N` at a concrete model and types never sees them.
 -/
-import ACLang.Lower.QStmt
+import ACLang.Elab.QStmt
 
 namespace ACLang.Elab
 
