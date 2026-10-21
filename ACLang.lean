@@ -15,18 +15,19 @@ What generated code is made of (`ACLang.Target`):
 
 | Module | Contents |
 |---|---|
-| `ACLang.Target.Context` | contexts of quantum data; the program combinators; their run and `if` equations |
-| `ACLang.Target.Registers` | a state's classical registers as one tuple; classically controlled maps |
+| `ACLang.Target.Context.{Defs,Basic}` | contexts of quantum data; the program combinators / the equations that run them |
+| `ACLang.Target.Registers` | a state's classical registers, read and written as one tuple |
 | `ACLang.Target.Sample` | uniform sampling, as a class per type, with the laws a coupling uses |
 | `ACLang.Target.Classical` | which Lean types a model can hold (`Classical`, `CanHold`): the model's own registers and draws |
-| `ACLang.Target.Eff` | classical code as Lean data (a free monad), compiled once into the core; classical handlers |
+| `ACLang.Target.Eff.{Defs,Basic}` | classical code as Lean data (a free monad), compiled once into the core; classical handlers / what compiled code does |
 | `ACLang.Target.Scheme` | a scheme's algorithms: their hash answered from a table (`Eff.lazy`) or by a component (`Eff.route`) |
-| `ACLang.Target.Pow` | `n` copies side by side: of interfaces, converters, systems; a construction, `n` times (`ConstructsAgainst.pow`) |
+| `ACLang.Target.Pow.{Defs,Basic}` | `n` copies side by side: of interfaces, converters, systems; a construction, `n` times (`ConstructsAgainst.pow`) |
+| `ACLang.Target.Ports` | `ports_rfl`: a relay's port equations, port by port |
 | `ACLang.Target.Compose` | retargeting availability along an adapter: what joins two claims in a pipeline |
-| `ACLang.Target.Simulate` | a classical converter is equivalent to a stack, from an equation between Lean code (`Handler.equiv_comp`) |
+| `ACLang.Target.Simulate.{Defs,Basic}` | a classical converter is equivalent to a stack, from an equation between Lean code (`Simulation.equiv`) |
 
 The elaborators (`ACLang.Elab`): `Emit` (helpers), `Stmt` (classical bodies), `View` (faces as a
-converter sees them), `Resource`, `Converter`, `Dispatch` (classical or quantum), `Protocol`,
+converter sees them), `Decl` (what every generator shares), `Resource`, `Converter`, `Dispatch` (classical or quantum), `Protocol`,
 `Claim`, `Pipeline`, `Scheme`, `System`.
 
 ## Quantum data
@@ -42,9 +43,9 @@ converter sees them), `Resource`, `Converter`, `Dispatch` (classical or quantum)
 | Module | Contents |
 |---|---|
 | `ACLang.Adaptive.Transparent` | classical converters that pass corruptions on |
-| `ACLang.Adaptive.Corrupt` | corruptible parties after HLM §3: the corruption port, passive leaks, active takeover; the ideal world at a party |
-| `ACLang.Adaptive.Regroup` | converters side by side, each on part of its ports: pulled out of the regrouping (`Unzips.slide`) |
-| `ACLang.Adaptive.Takeover` | active corruption, justified: answering with `default` is equivalent to letting the adversary program the answers |
+| `ACLang.Adaptive.Corrupt.{Defs,Basic}` | one engine for corruptible parties after HLM §3 (passive, active, custom) and the ideal world at a party / it passes corruptions on |
+| `ACLang.Adaptive.Regroup.{Defs,Basic}` | converters side by side, each on part of its ports: pulled out of the regrouping (`Unzips.slide`) |
+| `ACLang.Adaptive.Takeover.{Defs,Basic}` | active corruption, justified: answering with `default` is equivalent to letting the adversary program the answers |
 | `ACLang.Adaptive.Compose` | adversary structures closed downwards; changing an adaptive claim's blocking up to `≈` |
 | `ACLang.Adaptive.Elab.Protocol` | the corruptible protocol, its labels and transparency; `π.takeover` |
 | `ACLang.Adaptive.Elab.Claim` | claims against adaptive, static and UC corruption; watched resources; `ideal for X` |
@@ -54,7 +55,8 @@ import ACLang.Target.Context.Basic
 import ACLang.Target.Registers
 import ACLang.Target.Sample
 import ACLang.Target.Classical
-import ACLang.Target.Eff.Defs
+import ACLang.Target.Eff.Basic
+import ACLang.Target.Ports
 import ACLang.Target.Scheme
 import ACLang.Target.Pow.Basic
 import ACLang.Target.Compose
