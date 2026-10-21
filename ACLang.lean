@@ -5,7 +5,13 @@ What a user writes, and the statements it elaborates to. It depends on `ac-core`
 model: a specification is written once and means something in every model (classical, quantum) that
 has the instances it uses.
 
-## What generated code is made of (`ACLang.Target`)
+The code is in three parts. The **classical core** (`Target`, `Elab`) is the language. **`Quantum`**
+extends it to data that cannot be copied, **`Adaptive`** to adaptive corruption; neither the core
+nor one extension imports the other extension, and `Commands` wires them together.
+
+## The classical core
+
+What generated code is made of (`ACLang.Target`):
 
 | Module | Contents |
 |---|---|
@@ -13,37 +19,50 @@ has the instances it uses.
 | `ACLang.Target.Registers` | a state's classical registers as one tuple; classically controlled maps |
 | `ACLang.Target.Sample` | uniform sampling, as a class per type, with the laws a coupling uses |
 | `ACLang.Target.Classical` | which Lean types a model can hold (`Classical`, `CanHold`): the model's own registers and draws |
-| `ACLang.Target.Hybrid` | faces that carry quantum data (`QIface`): classical parts in a register, quantum parts beside it |
 | `ACLang.Target.Eff` | classical code as Lean data (a free monad), compiled once into the core; classical handlers |
 | `ACLang.Target.Scheme` | a scheme's algorithms: their hash answered from a table (`Eff.lazy`) or by a component (`Eff.route`) |
 | `ACLang.Target.Pow` | `n` copies side by side: of interfaces, converters, systems; a construction, `n` times (`ConstructsAgainst.pow`) |
 | `ACLang.Target.Compose` | retargeting availability along an adapter: what joins two claims in a pipeline |
-| `ACLang.Target.Corrupt` | corruptible parties after HLM §3: the corruption port, passive leaks, active takeover; the ideal world at a party |
 | `ACLang.Target.Simulate` | a classical converter is equivalent to a stack, from an equation between Lean code (`Handler.equiv_comp`) |
-| `ACLang.Target.Regroup` | converters side by side, each on part of its ports: pulled out of the regrouping (`Unzips.slide`) |
-| `ACLang.Target.Takeover` | active corruption, justified: answering with `default` is equivalent to letting the adversary program the answers |
+
+The elaborators (`ACLang.Elab`): `Emit` (helpers), `Stmt` (classical bodies), `View` (faces as a
+converter sees them), `Resource`, `Converter`, `Dispatch` (classical or quantum), `Protocol`,
+`Claim`, `Pipeline`, `Scheme`, `System`.
+
+## Quantum data
+
+| Module | Contents |
+|---|---|
+| `ACLang.Quantum.Hybrid` | faces that carry quantum data (`QIface`): classical parts in a register, quantum parts beside it |
+| `ACLang.Quantum.Elab.Stmt` | bodies holding quantum data, as programs of the core |
+| `ACLang.Quantum.Elab.Decl` | resources and converters that hold quantum data |
+
+## Adaptive corruption
+
+| Module | Contents |
+|---|---|
+| `ACLang.Adaptive.Transparent` | classical converters that pass corruptions on |
+| `ACLang.Adaptive.Corrupt` | corruptible parties after HLM §3: the corruption port, passive leaks, active takeover; the ideal world at a party |
+| `ACLang.Adaptive.Regroup` | converters side by side, each on part of its ports: pulled out of the regrouping (`Unzips.slide`) |
+| `ACLang.Adaptive.Takeover` | active corruption, justified: answering with `default` is equivalent to letting the adversary program the answers |
+| `ACLang.Adaptive.Compose` | adversary structures closed downwards; changing an adaptive claim's blocking up to `≈` |
+| `ACLang.Adaptive.Elab.Protocol` | the corruptible protocol, its labels and transparency; `π.takeover` |
+| `ACLang.Adaptive.Elab.Claim` | claims against adaptive, static and UC corruption; watched resources; `ideal for X` |
+| `ACLang.Adaptive.Elab.Pipeline` | composing adaptive claims |
 -/
 import ACLang.Target.Context
 import ACLang.Target.Registers
 import ACLang.Target.Sample
 import ACLang.Target.Classical
-import ACLang.Target.Hybrid
 import ACLang.Target.Eff
 import ACLang.Target.Scheme
 import ACLang.Target.Pow
 import ACLang.Target.Compose
-import ACLang.Target.Corrupt
 import ACLang.Target.Simulate
-import ACLang.Target.Regroup
-import ACLang.Target.Takeover
-import ACLang.Syntax
-import ACLang.Read
-import ACLang.Elab.Stmt
-import ACLang.Elab.QStmt
-import ACLang.Elab.Resource
-import ACLang.Elab.Scheme
-import ACLang.Elab.Converter
-import ACLang.Elab.Claim
-import ACLang.Elab.Pipeline
-import ACLang.Elab.System
+import ACLang.Quantum.Hybrid
+import ACLang.Adaptive.Transparent
+import ACLang.Adaptive.Corrupt
+import ACLang.Adaptive.Regroup
+import ACLang.Adaptive.Takeover
+import ACLang.Adaptive.Compose
 import ACLang.Commands

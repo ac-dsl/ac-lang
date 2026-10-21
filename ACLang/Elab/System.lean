@@ -15,6 +15,7 @@ Its ports are those of what `π` builds (`Face.owner`). A system takes the varia
 arguments.
 -/
 import ACLang.Elab.Claim
+import ACLang.Elab.Protocol
 
 namespace ACLang.Elab
 

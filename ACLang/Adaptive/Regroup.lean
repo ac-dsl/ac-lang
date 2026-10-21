@@ -4,7 +4,7 @@
 A protocol is its parties' converters side by side, their ports regrouped by relays. When each
 party's converter is itself a converter `Kₚ` on part of its ports, beside the rest `Lₚ`, the whole is
 the converters `Kₚ` side by side beside all the `Lₚ`, regrouped (`Unzips.par`). That is how a
-converter on the parties' honest ports alone is pulled out of a protocol (`ACLang.Target.Takeover`).
+converter on the parties' honest ports alone is pulled out of a protocol (`ACLang.Adaptive.Takeover`).
 
 `Unzips β K L u u'` says `β` is `K` beside `L`, up to the relays `u`, `u'`. Relays only move ports, so
 the regrouping is checked port by port (`Unzips.congr`).

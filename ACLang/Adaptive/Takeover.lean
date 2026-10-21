@@ -4,7 +4,7 @@
 In HLM an actively corrupted party is the adversary's: what the environment asks there is forwarded
 to the adversary, and the adversary answers. In call-return the distinguisher is environment and
 adversary at once, and a resource cannot call it back. So the language answers such questions with
-`default` (`ACLang.Target.Corrupt`), and the distinguisher, which asked, already knows them.
+`default` (`ACLang.Adaptive.Corrupt`), and the distinguisher, which asked, already knows them.
 
 **The objection.** Is `default` too weak? The adversary might want to pick the answer itself,
 having first looked around the whole system.
@@ -25,16 +25,16 @@ and for the ideal world's faces (`watchedProgrammed_equiv`, `watched_equiv`):
 * `hide` forgets the `Program` port.
 
 **Whole protocols.** Each `κ` touches only its party's honest ports, so the `κ`s of a protocol's
-parties pull out of it (`ACLang.Target.Regroup`): the programmed protocol is the default one with one
+parties pull out of it (`ACLang.Adaptive.Regroup`): the programmed protocol is the default one with one
 converter `π.takeover` on top, and so is the programmed ideal world. `π.takeover` passes corruptions
 on, so a distinguisher against the programmed reading is one against the default reading with
 `π.takeover` absorbed, at the same advantage (`AdvConstructs.takeover`). Every claim against adaptive
 corruption therefore comes with `c.programmed`: it holds in the programmed reading as soon as it
 holds.
 -/
-import ACLang.Target.Corrupt
+import ACLang.Adaptive.Corrupt
 import ACLang.Target.Simulate
-import ACLang.Target.Regroup
+import ACLang.Adaptive.Regroup
 
 universe v u
 

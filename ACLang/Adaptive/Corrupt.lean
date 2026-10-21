@@ -31,11 +31,11 @@ else (`custom_transparent`).
 
 In call-return, "the adversary decides" is answering the environment's question with `default`: the
 distinguisher is environment and adversary at once, and everything the corrupted party does to the
-rest of the protocol it does through its inside, which the adversary drives. `ACLang.Target.Takeover`
+rest of the protocol it does through its inside, which the adversary drives. `ACLang.Adaptive.Takeover`
 proves this loses nothing: letting the adversary program the answers is equivalent, up to a converter
 the distinguisher absorbs.
 -/
-import ACLang.Target.Transparent
+import ACLang.Adaptive.Transparent
 
 universe v u
 
