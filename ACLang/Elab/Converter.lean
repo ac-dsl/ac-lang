@@ -32,7 +32,6 @@ def genConvC (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     let ctx : Ctx := { fields := st.vars, state := st.state, ask? := some (askIn inner h.party),
                        route? := some (routeIn inner h.party) }
     let body := bodyStmts h.stx[4]!
-    unless endsInReply body do throwErrorAt h.stx "a handler's body ends with `reply`"
     let pat ← match optArg h.stx[2]! with
       | some p => letTyped ⟨p⟩ (← payloadType l.q.payload) x
       | none => pure #[]

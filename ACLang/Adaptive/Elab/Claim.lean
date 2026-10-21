@@ -139,24 +139,12 @@ partial def Comp.watched (modeOf : Name → Option Bool) (uc : Bool) (x : Ident)
              L := none, eve := .sum (ws.map fun w => (`_part, w.eve))
              corrupt := ws.foldl (· ++ ·.corrupt) #[] }
 
-/-- What blocks a bundle, its components watched: each watched face idle beside the component's
-blocking converter. -/
-partial def Comp.blockedW (modeOf : Name → Option Bool) (x : Ident) :
-    Comp → CommandElabM (Term × View × Term)
-  | .leaf n t => do
-    let (b, v) ← blockingFor t
-    let Z ← v.core
-    let b ← match (← watchLeaf n t modeOf false x).L with
-      | some L => `(AC.Converter.comp (AC.Converter.par (ACLang.idle $L) $b)
-          (AC.Converter.relay (AC.Relabel.leftUnitor $Z)))
-      | none => pure b
-    return (b, .sum #[(n, v)], Z)
-  | .pow .. => throwError "a power `[ … ] ^ n` is not watched: copies of a party are not parties"
-  | .group ps => do
-    let bs ← ps.mapM (·.blockedW modeOf x)
-    return (← parI (bs.map (·.1)),
-      .sum (bs.map fun b => (`_part, b.2.1)),
-      ← sumI (bs.map (·.2.2)))
+/-- What blocks a component, watched: each watched face idle beside its blocking converter. -/
+def blockedW (modeOf : Name → Option Bool) (x : Ident) (n : Name) (t : Syntax) (b Z : Term) :
+    CommandElabM Term := do
+  match (← watchLeaf n t modeOf false x).L with
+  | some L => `(AC.Converter.comp (AC.Converter.par (ACLang.idle $L) $b) (AC.Converter.relay (AC.Relabel.leftUnitor $Z)))
+  | none => pure b
 
 /-- **`ideal for X := R`**: the ideal world, written out. `R`'s honest faces are the target's `t`,
 with `Corrupt => Corrupted` at each corruptible party, matched by tag; its adversarial face is the
@@ -272,7 +260,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
       (AC.Converter.comp $(← wrap (← refTo (ns ++ N ++ `sim) Xarg))
         (AC.Converter.relay $(← relabelId (← outer.core) ER))))
   -- nobody attacking: the adversary faces idle; the resources blocked as in any claim
-  let (βs, zView, Z) ← R.blockedW modeOf x
+  let (βs, zView, Z) ← R.blocked (blockedW modeOf x)
   let (βT, zT) ← blockingFor tComp[2]!
   let Zt ← zT.core
   genAdapter (N ++ `adapter) zView zT

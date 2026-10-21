@@ -175,11 +175,13 @@ def routeIn (inner : View) (party : Option Name) (c : Syntax) : CommandElabM (Op
   let d ← fresh
   `(fun $d:ident => ACLang.Eff.query (I := $(← inner.iface)) $(l.port) $d)
 
-/-- Each outside question, answered by exactly one handler; and those none answers, if `fill`. -/
+/-- Each outside question, answered by exactly one handler, which replies; and those none answers,
+if `fill`. -/
 def matchHandlers (outer : View) (handlers : Array Handler) (fill : Bool) (ref : Syntax) :
     CommandElabM (Array (Leaf × Handler) × Array Leaf) := do
   let mut answered : Array (Leaf × Handler) := #[]
   for h in handlers do
+    unless endsInReply (bodyStmts h.stx[4]!) do throwErrorAt h.stx "a handler's body ends with `reply`"
     let addr := h.stx[1]!.getId.components
     let addr := if addr.head? == some `out then addr.tail else addr
     let some l ← outer.resolve h.stx[1]! addr h.party

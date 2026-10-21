@@ -161,18 +161,21 @@ def blockingFor (t : Syntax) : CommandElabM (Term × View) := do
     pure (.face b.decl `out out (← refTo (b.decl ++ `out) bargs) false)
   return (← refTo b.decl bargs, view)
 
-/-- What blocks a bundle: its components' blocking converters side by side, and their outside. -/
-partial def Comp.blocked : Comp → CommandElabM (Term × View × Term)
+/-- What blocks a bundle: its components' blocking converters side by side, each one passed to `at`
+with its component and its outside's interface, and their outside. -/
+partial def Comp.blocked (at_ : Name → Syntax → Term → Term → CommandElabM Term := fun _ _ b _ => pure b) :
+    Comp → CommandElabM (Term × View × Term)
   | .leaf n t => do
     let (b, v) ← blockingFor t
-    return (b, .sum #[(n, v)], ← v.core)
+    let Z ← v.core
+    return (← at_ n t b Z, .sum #[(n, v)], Z)
   | .group ps => do
-    let bs ← ps.mapM (·.blocked)
+    let bs ← ps.mapM (·.blocked at_)
     return (← parI (bs.map (·.1)),
       .sum (bs.map fun b => (`_part, b.2.1)),
       ← sumI (bs.map (·.2.2)))
   | .pow _ c n => do
-    let (b, v, Z) ← c.blocked
+    let (b, v, Z) ← c.blocked at_
     return (← `(AC.Converter.pow $b $(⟨n⟩)), v, ← `(AC.Interface.pow $Z $(⟨n⟩)))
 
 /-- A simulator's inside: the target's adversarial face `eve`, whose interface in the core is `E`,
@@ -245,10 +248,7 @@ def elabAssumption (stx : Syntax) : CommandElabM Unit := do
   let eps : Ident := ⟨stx[3]!⟩
   unless stx[7]!.getId == eps.getId do throwErrorAt stx[7]! "the error is named `{eps.getId}`"
   let r : Comp := .leaf `_ stx[5]!
-  let world (t : Syntax) : CommandElabM Term := do
-    let (c, _, _, args) ← resRef t
-    refTo c args
-  let (x, y) := (← world stx[5]!, ← world stx[9]!)
+  let (x, y) := (← r.world, ← (Comp.leaf `_ stx[9]!).world)
   let P ← `(($(← r.iface `H)) ⊕ᵢ ($(← r.iface `E)))
   emit (← `(command|
     /-- The distance between the two worlds, as the distinguisher sees it. -/

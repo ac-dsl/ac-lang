@@ -85,6 +85,23 @@ def resourcePort (nHonest fi : Nat) (f : Face) (q : Question) : CommandElabM Ter
   if f.name == `E then return ← `(Sum.inr .$(mkIdent q.tag):ident)
   `(Sum.inl $(← injTerm nHonest fi (← `(.$(mkIdent q.tag):ident))))
 
+/-! ## Rules -/
+
+/-- A question's rules, checked: each replies, with the question's answer; those up to the first
+without a guard, which answers in every state. Without one, the question must have a bare answer,
+given when no rule matches (**S13**). -/
+def rulesFor (face : Name) (rules : Array Rule) (q : Question) : CommandElabM (Array Rule × Bool) := do
+  for r in rules do
+    unless endsInReply r.body do throwErrorAt r.ref "a rule's body ends with `reply`"
+    for rp in r.body.flatMap (collectKind ``AcSpec.sReply) do
+      unless splitDotted rp[1]!.getId == some (face, q.reply) do
+        throwErrorAt rp[1]! "this question is answered with `{face}.{q.reply}`"
+  if let some i := rules.findIdx? (·.guard.isNone) then return (rules.extract 0 (i + 1), true)
+  if q.answer.isSome then
+    throwErrorAt q.ref "S13: the answer to `{q.tag}` carries data, so some rule must answer it in \
+      every state; give its last rule no `requires`"
+  return (rules, false)
+
 /-! ## Classical state -/
 
 /-- A classical declaration's state: its fields' register types, the fields as locals, and the state

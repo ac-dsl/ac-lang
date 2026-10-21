@@ -25,9 +25,6 @@ the other way.
 -/
 import ACLang.Target.Eff.Basic
 
-import ACLang.Target.Eff.Defs
-import AC.System.Converter
-
 universe v u
 
 namespace ACLang

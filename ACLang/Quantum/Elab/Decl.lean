@@ -87,22 +87,16 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
       let rs := it.rules.filter fun r => r.face == f.name && r.tag == q.tag
       let (pay, ans) := (← shapeOf M params q.payload, ← shapeOf M params q.answer)
       let env := { env0 with answer := ans }
+      let (rs, covered) ← rulesFor f.name rs q
       let prog ← withRef q.ref <| wrapQ env true pay fun v => do
-        let mut prog : Option Term := none
-        if rs.isEmpty || rs.back!.guard.isSome then
-          unless ans.parts.isEmpty do
-            throwErrorAt q.ref "S13: the answer to `{q.tag}` carries data, so some rule must answer it \
-              in every state; give its last rule no `requires`"
-          prog := some (← genReplyCore { env with Γ := env.Γ ++ qFields } q.ref (← `(())) #[])
-        for r in rs.reverse do
-          unless endsInReply r.body do throwErrorAt r.ref "a rule's body ends with `reply`"
+        let last ← if covered then pure none
+          else some <$> genReplyCore { env with Γ := env.Γ ++ qFields } q.ref (← `(())) #[]
+        rs.foldrM (init := last) (fun r next => do
           let (c, qn) ← pay.split r.pat r.ref
           let body ← `(let $c:term := $v; $(← genQ { env with Γ := bindQ pay qn qFields } r.body.toList none))
-          prog := some <| ← match r.guard, prog with
-            | some g, some next => `(if $g then $body else $next)
-            | _, _ => pure body
-        let some p := prog | throwError "internal"
-        return p
+          match r.guard, next with
+          | some g, some next => `(if $g then $body else $next)
+          | _, _ => pure body) <&> (·.get!)
       alts := alts.push (← `(matchAltExpr| | $(← resourcePort it.honest.size fi f q) => ($prog).eval))
   if alts.isEmpty then alts := alts.push (← `(matchAltExpr| | j => nomatch j))
   emit (← `(command|
@@ -139,7 +133,6 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     let (pay, ans) ← shapes l
     let env := { env0 with answer := ans, hybridOut := l.hybrid, ask? := some ask }
     let body := bodyStmts h.stx[4]!
-    unless endsInReply body do throwErrorAt h.stx "a handler's body ends with `reply`"
     let prog ← withRef h.stx <| wrapQ env l.hybrid pay fun v => do
       let (c, qn) ← pay.split (optArg h.stx[2]!) h.stx
       `(let $c:term := $v; $(← genQ { env with Γ := bindQ pay qn qFields } body.toList none))

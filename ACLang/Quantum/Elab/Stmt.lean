@@ -172,6 +172,10 @@ def has (e : QEnv) (n : Name) : Bool := e.Γ.any (·.name == n)
 def isQField (e : QEnv) (n : Name) : Bool := e.qFields.any (·.name == n)
 def isClField (e : QEnv) (n : Name) : Bool :=
   e.clFields.any fun f => (patVars f.pat).any (·.getId == n)
+/-- The facts that still hold once the names `p` binds are bound anew. -/
+def rebind (e : QEnv) (p : Syntax) : Facts := (patVars p).foldl (fun f v => f.forget v.getId) e.facts
+/-- The quantum value at `i`, renamed `n`. -/
+def rename (e : QEnv) (i : Nat) (n : Name) : QEnv := { e with Γ := e.Γ.set! i { e.Γ[i]! with name := n } }
 
 end QEnv
 
@@ -293,7 +297,7 @@ partial def genQ (env : QEnv) (ss : List Syntax) (k? : Option (QEnv → CommandE
       if rhs.isIdent && env.has rhs.getId then
         let some i := env.Γ.findIdx? (·.name == rhs.getId) | throwError "internal"
         let #[m] ← bindNames env #[s[1]!] | throwError "internal"
-        return ← genQ { env with Γ := env.Γ.set! i { env.Γ[i]! with name := m } } rest k?
+        return ← genQ (env.rename i m) rest k?
       checkClassical env rhs
       `(let $(⟨s[1]!⟩):term := $(env.facts.rw ⟨rhs⟩); $(← genQ env rest k?))
     | ``AcSpec.sAssign =>
@@ -304,7 +308,7 @@ partial def genQ (env : QEnv) (ss : List Syntax) (k? : Option (QEnv → CommandE
         let e := s[2]!
         let some i := if e.isIdent then env.Γ.findIdx? (·.name == e.getId) else none
           | throwErrorAt e "a quantum field is given quantum data held here, by name"
-        return ← genQ { env with Γ := env.Γ.set! i { env.Γ[i]! with name := x.getId } } rest k?
+        return ← genQ (env.rename i x.getId) rest k?
       unless env.isClField x.getId do throwErrorAt x "`{x.getId}` is not a state field"
       checkClassical env s[2]!
       `(let $x:ident := $(env.facts.rw ⟨s[2]!⟩);
@@ -315,9 +319,8 @@ partial def genQ (env : QEnv) (ss : List Syntax) (k? : Option (QEnv → CommandE
         throwErrorAt d "here a draw is uniform, `uniform T`: a declaration holding quantum data runs \
           other distributions as operations"
       checkClassical env s[0]!
-      let facts := (patVars s[0]!).foldl (fun f v => f.forget v.getId) env.facts
       `(ACLang.sampleAt $(⟨d[1]!⟩) $(← listOf env.objs) fun $(⟨s[0]!⟩):term =>
-          $(← genQ { env with facts } rest k?))
+          $(← genQ { env with facts := env.rebind s[0]! } rest k?))
     | ``AcSpec.sBind =>
       if (optGroup s[3]!).isSome then throwErrorAt s "`using` runs classical code"
       if let some (a, arg) ← askOf env s[2]! then return ← genCall env s a arg (some s[0]!) rest k?
@@ -358,9 +361,7 @@ partial def genCall (env : QEnv) (ref : Syntax) (a : Ask) (arg? : Option Syntax)
       unless a.answer.isClassical do
         throwErrorAt ref "the answer carries quantum data: bind it, `x <- …`, and use it or `drop` it"
       pure (← `(_), #[])
-  let facts := match lhs? with
-    | some l => (patVars l).foldl (fun f v => f.forget v.getId) env.facts
-    | none => env.facts
+  let facts := (lhs?.map env.rebind).getD env.facts
   let (Q, U) := (← a.payload.clTy, ← a.answer.clTy)
   let M := env.M
   if !a.hybrid then
@@ -421,9 +422,8 @@ partial def genOp (env : QEnv) (lhs e : Syntax) (rest : List Syntax)
   let (Γ₁, Γ₂) := (Γr[:pos].toArray, Γr[pos:].toArray)
   let body ← if classical then do
       checkClassical env lhs
-      let facts := (patVars lhs).foldl (fun f v => f.forget v.getId) env.facts
       `(ACLang.caseAt _ $(← listOf (Γ₁.map (·.obj))) $(← listOf (Γ₂.map (·.obj)))
-          fun $(⟨lhs⟩):term => $(← genQ { env with Γ := Γr, facts } rest k?))
+          fun $(⟨lhs⟩):term => $(← genQ { env with Γ := Γr, facts := env.rebind lhs } rest k?))
     else do
       let #[n] ← bindNames env #[lhs] | throwError "internal"
       genQ { env with Γ := Γ₁.push { name := n, obj := ← `(ACLang.cod $op) } ++ Γ₂ } rest k?
@@ -433,6 +433,14 @@ partial def genOp (env : QEnv) (lhs e : Syntax) (rest : List Syntax)
 partial def joinPoint (env : QEnv) : CommandElabM (Array Term × Array Term) := do
   if env.clFields.isEmpty then return (#[← `((_ : Unit))], #[← `(())])
   return (← env.clFields.mapM fun f => `(($(f.pat) : $(f.type))), env.clFields.map (·.pat))
+
+/-- The rest after a body that does not reply: the quantum data it holds rearranged as `env` held
+it, then `k` of the classical fields. -/
+partial def rejoin (env : QEnv) (ref : Syntax) (what : String) (k : QEnv → CommandElabM Term) :
+    QEnv → CommandElabM Term := fun envB => do
+  unless envB.names.size == env.names.size && env.names.all envB.names.contains do
+    throwErrorAt ref "{what} holds the same quantum data after as before"
+  precompAll (← arrangeTo envB.Γ env.names).1 (← k envB)
 
 /-- `when c : …`. -/
 partial def genWhenQ (env : QEnv) (s : Syntax) (rest : List Syntax)
@@ -459,12 +467,8 @@ partial def genWhenQ (env : QEnv) (s : Syntax) (rest : List Syntax)
   -- a body that does not reply: then the rest, through a join point
   let kn ← fresh
   let (bs, args) ← joinPoint env
-  let names := env.names
-  let bodyT ← genQ env body.toList (some fun envB => do
-    unless envB.names.size == names.size && names.all envB.names.contains do
-      throwErrorAt s "a `when` that does not reply holds the same quantum data after as before"
-    let (perm, _) ← arrangeTo envB.Γ names
-    precompAll perm (← `($kn $((← joinPoint envB).2)*)))
+  let bodyT ← genQ env body.toList (rejoin env s "a `when` that does not reply" fun envB => do
+    `($kn $((← joinPoint envB).2)*))
   let more ← genQ { env with facts := [] } rest k?
   `(let $kn:ident := fun $bs* => $more
     if $(env.facts.rw ⟨c⟩) then $bodyT else $kn $args*)
@@ -478,12 +482,8 @@ partial def genForQ (env : QEnv) (s : Syntax) (rest : List Syntax)
   let σ ← prodTy (env.clFields.map (·.type))
   let st ← prodVal (env.clFields.map (·.pat))
   let kn ← fresh
-  let names := env.names
-  let bodyT ← genQ env body.toList (some fun envB => do
-    unless envB.names.size == names.size && names.all envB.names.contains do
-      throwErrorAt s "a loop holds the same quantum data after each round as before"
-    let (perm, _) ← arrangeTo envB.Γ names
-    precompAll perm (← `($kn $(← prodVal (envB.clFields.map (·.pat))))))
+  let bodyT ← genQ env body.toList (rejoin env s "each round of a loop" fun envB => do
+    `($kn $(← prodVal (envB.clFields.map (·.pat)))))
   let more ← genQ { env with facts := [] } rest k?
   `(ACLang.forEach $(env.facts.rw ⟨s[3]!⟩) ($st : $σ) (fun $(⟨s[1]!⟩):ident ($st : $σ) $kn:ident => $bodyT)
       (fun ($st : $σ) => $more))

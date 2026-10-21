@@ -33,24 +33,15 @@ open Lean Elab Command Lean.Parser.Term
 def genQuestion (ctx : Ctx) (face : Name) (rules : Array Rule) (q : Question) (x : Ident) :
     CommandElabM (Array (TSyntax `doElem)) := do
   let τ ← payloadType q.payload
+  let (rs, covered) ← rulesFor face rules q
   let mut items : Array (TSyntax `doElem) := #[]
-  let mut covered := false
-  for r in rules do
-    unless endsInReply r.body do throwErrorAt r.ref "a rule's body ends with `reply`"
-    for s in r.body do
-      for rp in collectKind ``AcSpec.sReply s do
-        unless splitDotted rp[1]!.getId == some (face, q.reply) do
-          throwErrorAt rp[1]! "this question is answered with `{face}.{q.reply}`"
+  for r in rs do
     if let some p := r.pat then items := items ++ (← letTyped p τ x)
     let body ← genStmts ctx [] r.body.toList
     match r.guard with
-    | none => items := items ++ body; covered := true; break
+    | none => items := items ++ body
     | some g => items := items.push (← `(doElem| if $g then $(← mkSeq body)))
-  unless covered do
-    if q.answer.isSome then
-      throwErrorAt q.ref "S13: the answer to `{q.tag}` carries data, so some rule must answer it in \
-        every state; give its last rule no `requires`"
-    items := items.push (← `(doElem| return ((), $(ctx.state))))
+  unless covered do items := items.push (← `(doElem| return ((), $(ctx.state))))
   return items
 
 /-! ## The resource -/

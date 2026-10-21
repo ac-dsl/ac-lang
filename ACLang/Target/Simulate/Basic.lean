@@ -1,32 +1,10 @@
 /-
-# Classical converters, simulated: the theorems
+# Classical converters, simulated: the proofs
 
-The core proves `≈` by simulations (`AC.Converter.Hom`): a map of states commuting with every answer.
-For classical converters this file reduces such a proof to an equation between Lean code.
-
-**A classical converter, against a composite** (`Simulation.equiv`). Let `h` be a classical
-handler, and `h₁`, `h₂` two more, `h₂` sitting on `h₁`. Suppose a Lean function `f` maps `h`'s state
-to the pair of `h₂`'s and `h₁`'s states, and running `h` then `f` is running `h₂` with `h₁`
-substituted for its questions (`Eff.interp`). Then `h` is simulated by the stack of `h₁` and `h₂`,
-so the two are contextually equivalent.
-
-**The simulation.** Read `h`'s registers, and write `f` of their values into the stack's
-registers. Only the register β-law is used: a register just written holding `x`, when read, gives
-`x`. That is enough because every handler reads its whole state first and writes it whole at the
-end. So whenever the stack's lower converter is asked a question, its registers hold values just
-written.
-
-**Beside ports passed on** (`SimulationBeside.equiv`): the same, when the upper handler answers
-only some ports and the others pass straight to the lower one.
-
-There is no η-law: reading a register and writing it back is a measurement, not the identity, in the
-quantum model. That is why the simulation runs *from* the single converter *to* the stack, and not
-the other way.
+`Simulation.equiv` and `SimulationBeside.equiv`, by the map of states `stackMap`: read the state,
+write `f` of it into the stack's registers.
 -/
-import ACLang.Target.Eff.Basic
-
 import ACLang.Target.Simulate.Defs
-import ACLang.Target.Eff.Basic
 import AC.System.Equiv
 
 universe v u
