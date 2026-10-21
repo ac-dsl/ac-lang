@@ -26,6 +26,7 @@ the two are the same ports, and the relays between them (`relabelId`) are proved
 -/
 import ACLang.Lower.Converter
 import ACLang.Target.Compose
+import ACLang.Target.Pow
 
 namespace ACLang.Elab
 
@@ -33,17 +34,26 @@ open Lean Elab Command Lean.Parser.Term
 
 /-! ## Bundles -/
 
-/-- What a claim assumes: a resource, or components side by side, grouped as written. -/
+/-- What a claim assumes: a resource, components side by side, grouped as written, or `n` copies
+of a bundle side by side. -/
 inductive Comp where
   | leaf (name : Name) (term : Syntax)
   | group (parts : Array Comp)
+  | pow (name : Name) (base : Comp) (n : Syntax)
 deriving Inhabited
 
-/-- A component, `name : R`, or components grouped, `[ … ]`. -/
+/-- A component, `name : R`, components grouped, `[ … ]`, or a power, `name : [ … ] ^ n`. -/
 partial def readComp (c : Syntax) : CommandElabM Comp := do
+  let c := if c.getKind == choiceKind then
+      (c.getArgs.find? (·.isOfKind ``AcSpec.nestedPow)).getD c[0]! else c
   if c.isOfKind ``AcSpec.nested then return .group (← c[1]!.getSepArgs.mapM readComp)
   if c.isOfKind ``AcSpec.comp then return .leaf c[0]!.getId c[2]!
-  throwErrorAt c "a power of a resource is built by a pipeline"
+  let ps ← c[3]!.getSepArgs.mapM readComp
+  return .pow c[0]!.getId (if ps.size == 1 then ps[0]! else .group ps) c[6]!
+
+/-- What a power cannot be: seen into by a converter. -/
+def powUnseen {α : Type} : CommandElabM α :=
+  throwError "a converter cannot see into a power `[ … ] ^ n`: a power is built by a pipeline (`c ^ n`)"
 
 /-- A resource expression, `[ a : R, b : S ]` or one resource. -/
 def readRes (r : Syntax) : CommandElabM Comp := do
@@ -58,6 +68,7 @@ def readRes (r : Syntax) : CommandElabM Comp := do
 partial def Comp.leaves : Comp → Array (Name × Syntax)
   | .leaf n t => #[(n, t)]
   | .group ps => ps.foldl (· ++ ·.leaves) #[]
+  | .pow _ c _ => c.leaves
 
 /-- The bundle's system: its components paired, nested as written. -/
 partial def Comp.world : Comp → CommandElabM Term
@@ -65,6 +76,7 @@ partial def Comp.world : Comp → CommandElabM Term
     let (c, _, _, args) ← resRef t
     refTo c args
   | .group ps => do nestR (← ps.mapM (·.world)) (fun a b => `(AC.Converter.pair $a $b)) (← `(()))
+  | .pow _ c n => do `(AC.Converter.powS $(← c.world) $(⟨n⟩))
 
 /-- The bundle's honest (`H`) or adversarial (`E`) interface in the core. -/
 partial def Comp.iface (sel : Name) : Comp → CommandElabM Term
@@ -72,15 +84,18 @@ partial def Comp.iface (sel : Name) : Comp → CommandElabM Term
     let (c, _, _, args) ← resRef t
     `(($(← refTo (c ++ sel) args)).iface)
   | .group ps => do nestR (← ps.mapM (·.iface sel)) (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  | .pow _ c n => do `(AC.Interface.pow $(← c.iface sel) $(⟨n⟩))
 
 /-- The bundle as a converter sees it. -/
 partial def Comp.view (sel : Sel) : Comp → CommandElabM View
   | .leaf n t => return .sum #[(n, ← faceOfRef t sel)]
   | .group ps => return .sum (← ps.mapM fun p => return (`_part, ← p.view sel))
+  | .pow .. => powUnseen
 
 /-- The patterns selecting each component's ports, nested as the bundle is. -/
 partial def Comp.pats (x : Ident) : Comp → CommandElabM (Array Term)
   | .leaf .. => return #[x]
+  | .pow .. => powUnseen
   | .group ps => do
     let mut out := #[]
     for h : k in [0:ps.size] do
@@ -133,7 +148,7 @@ def elabBlocking (stx : Syntax) (skip : Bool) : CommandElabM Unit := do
   let binders := params.map (⟨·⟩) ++ (← instBinders M params held stx)
   let args := (binderNames params).map fun n => (mkIdent n : Term)
   let outer ← if skip then pure (View.sum #[]) else do
-    genFace N M binders args ⟨`out, outQs⟩
+    genFace N M binders args { name := `out, questions := outQs }
     let full := (← getCurrNamespace) ++ N
     pure (.face full `out outQs (← refTo (full ++ `out) args))
   genConv N inner outer fields handlers stx (params := params)
@@ -168,6 +183,9 @@ partial def Comp.blocked : Comp → CommandElabM (Term × View × Term)
     return (← nestR (bs.map (·.1)) (fun a b => `(AC.Converter.par $a $b)) (← `(())),
       .sum (bs.map fun b => (`_part, b.2.1)),
       ← nestR (bs.map (·.2.2)) (fun a b => `($a ⊕ᵢ $b)) (← `(())))
+  | .pow _ c n => do
+    let (b, v, Z) ← c.blocked
+    return (← `(AC.Converter.pow $b $(⟨n⟩)), v, ← `(AC.Interface.pow $Z $(⟨n⟩)))
 
 /-- **The adapter**: from what blocks the components to the target's benign outside, each outside
 question forwarded to the components' questions of the same tag. -/
@@ -292,7 +310,7 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
       | let u ← `(())
         κs := κs.push (← `(AC.Converter.id ($TP).iface)); κPs := κPs.push κs.back!
         tps := tps.push { face := TP, active := none, dflt := u, adv := u, label := u }; continue
-    let tLeaves ← (View.face tc f.name f.questions TP).leaves
+    let tLeaves ← (← faceView tc f tArgs).leaves
     -- the watched face: the record, and the party's questions asked in its name
     let logTy ← `(List (ACLang.Event $TP))
     let leak : Question := { tag := `Leak, payload := none, reply := `Log, answer := some logTy, ref := .missing }
@@ -358,6 +376,7 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
 partial def Comp.watched (modeOf : Name → Option Bool) (uc : Bool) (x : Ident) :
     Comp → CommandElabM Watched
   | .leaf n t => watchLeaf n t modeOf uc x
+  | .pow .. => throwError "a power `[ … ] ^ n` is not watched: copies of a party are not parties"
   | .group ps => do
     let ws ← ps.mapM (·.watched modeOf uc x)
     let nest (f : Watched → Term) (g : Term → Term → CommandElabM Term) := do
@@ -382,6 +401,7 @@ partial def Comp.blockedW (modeOf : Name → Option Bool) (x : Ident) :
           (AC.Converter.relay (AC.Relabel.leftUnitor $Z)))
       | none => pure b
     return (b, .sum #[(n, v)], Z)
+  | .pow .. => throwError "a power `[ … ] ^ n` is not watched: copies of a party are not parties"
   | .group ps => do
     let bs ← ps.mapM (·.blockedW modeOf x)
     return (← nestR (bs.map (·.1)) (fun a b => `(AC.Converter.par $a $b)) (← `(())),

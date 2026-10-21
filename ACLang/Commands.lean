@@ -6,6 +6,7 @@ language has one meaning, in whatever model the file names with `model M`.
 -/
 import ACLang.Lower.Pipeline
 import ACLang.Lower.Scheme
+import ACLang.Lower.System
 
 namespace AcSpec
 
@@ -22,6 +23,7 @@ macro_rules
 @[command_elab acResourceWith] def elabResourceWithCmd : CommandElab := elabResourceWith
 @[command_elab acScheme] def elabSchemeCmd : CommandElab := elabScheme
 @[command_elab acSchemeUse] def elabSchemeUseCmd : CommandElab := elabSchemeUse
+@[command_elab acSystem] def elabSystemCmd : CommandElab := elabSystem
 @[command_elab acProtocol] def elabProtocolCmd : CommandElab := elabProtocol
 @[command_elab acBlocking] def elabBlockingCmd : CommandElab := (elabBlocking · false)
 @[command_elab acBlockingSkip] def elabBlockingSkipCmd : CommandElab := (elabBlocking · true)

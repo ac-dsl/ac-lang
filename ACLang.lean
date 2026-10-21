@@ -15,6 +15,7 @@ has the instances it uses.
 | `ACLang.Target.Classical` | which Lean types a model can hold (`Classical`, `CanHold`): the model's own registers and draws |
 | `ACLang.Target.Eff` | classical code as Lean data (a free monad), compiled once into the core; classical handlers |
 | `ACLang.Target.Scheme` | a scheme's algorithms: their hash answered from a table (`Eff.lazy`) or by a component (`Eff.route`) |
+| `ACLang.Target.Pow` | `n` copies side by side: of interfaces, converters, systems; a construction, `n` times (`ConstructsAgainst.pow`) |
 | `ACLang.Target.Compose` | retargeting availability along an adapter: what joins two claims in a pipeline |
 | `ACLang.Target.Corrupt` | corruptible parties after HLM §3: the corruption port, passive leaks, active takeover; the ideal world at a party |
 | `ACLang.Target.Simulate` | a classical converter is equivalent to a stack, from an equation between Lean code (`Handler.equiv_comp`) |
@@ -27,6 +28,7 @@ import ACLang.Target.Sample
 import ACLang.Target.Classical
 import ACLang.Target.Eff
 import ACLang.Target.Scheme
+import ACLang.Target.Pow
 import ACLang.Target.Compose
 import ACLang.Target.Corrupt
 import ACLang.Target.Simulate
@@ -40,4 +42,5 @@ import ACLang.Lower.Scheme
 import ACLang.Lower.Converter
 import ACLang.Lower.Claim
 import ACLang.Lower.Pipeline
+import ACLang.Lower.System
 import ACLang.Commands

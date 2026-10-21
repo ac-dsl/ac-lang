@@ -31,6 +31,9 @@ deriving Inhabited
 structure Face where
   name : Name
   questions : Array Question
+  /-- The resource whose `F.Tag` its ports are, when it is not the one it is a face of: a system's
+  faces are those its protocol builds. -/
+  owner : Option Name := none
 deriving Inhabited
 
 /-- A state field: a pattern (a name, or a tuple of names), its type, and how it starts — given, or
@@ -114,10 +117,10 @@ def readItems (items : Array Syntax) : CommandElabM Items := do
   for i in items do
     match i.getKind with
     | ``AcSpec.ifaceOne =>
-      it := { it with faces := it.faces.push ⟨i[1]!.getId, #[readQuestion i[3]!]⟩ }
+      it := { it with faces := it.faces.push { name := i[1]!.getId, questions := #[readQuestion i[3]!] } }
     | ``AcSpec.ifaceMany =>
       let qs := (collectKind ``AcSpec.question i[2]!).map readQuestion
-      it := { it with faces := it.faces.push ⟨i[1]!.getId, qs⟩ }
+      it := { it with faces := it.faces.push { name := i[1]!.getId, questions := qs } }
     | ``AcSpec.stateDef =>
       it := { it with fields := it.fields.push ⟨⟨i[1]!⟩, ⟨i[3]!⟩, ⟨i[5]!⟩, false⟩ }
     | ``AcSpec.stateDraw =>

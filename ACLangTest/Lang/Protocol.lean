@@ -139,6 +139,60 @@ example : relayC.label M (.inr (.inl ())) = some "A" := rfl
 /-- The protocol is a converter of the core, from the wire's honest face to the box's. -/
 example : AC.Converter (C := ACLangTest.KlPMF) (WIRE.H M).iface (BOX.H M).iface := relay M
 
+/-! ## Systems -/
+
+-- The relay, run on its wire: a resource in its own right, Eve at the wire.
+resource RELAYED := relay on [ wire : WIRE M ]
+
+/-- A system has the faces of what its protocol builds, and its components' adversarial faces. -/
+example : AC.Converter (C := ACLangTest.KlPMF) AC.Interface.empty
+    ((BOX.H M).iface ⊕ᵢ (WIRE.E M).iface) := RELAYED M
+
+-- A system is assumed like any resource: here, forwarded.
+protocol forward where
+  assumes run : RELAYED
+  builds  box : BOX M
+
+  converter alice at A :=
+    on out.Send m =>
+      run.Send m
+      reply out.Sent
+
+  converter bob at B :=
+    on out.Receive =>
+      x <- run.Receive
+      reply out.Got x
+
+resource FORWARDED := forward on [ run : RELAYED ]
+
+-- Compared in an assumption, like any resource.
+assumption relayed_box : eps_r := RELAYED ~[eps_r] FORWARDED
+
+example := forward M
+
+-- Nobody attacking: each `Flush` carries the next item on the wire to Bob.
+blocking flushR for E of RELAYED :=
+  interface out : Flush => Done
+  state n : Nat := 0
+  on out.Flush =>
+    w <- E.wire.Read
+    let p := w at n
+    when p is none: reply out.Done
+    E.wire.Inject (p value)
+    n := n + 1
+    reply out.Done
+
+claim forward_secure : [ run : RELAYED ] -[ forward, 0 ]-> box : BOX M
+where
+  simulator sim :=
+    on out.run.wire.Read =>
+      _ <- box.Count
+      reply out.run.wire.Wire []
+    on out.run.wire.Inject _ =>
+      reply out.run.wire.Done
+
+example : Prop := forward_secure.statement M
+
 end ACLangTest.Protocol
 
 end

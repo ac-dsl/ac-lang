@@ -86,10 +86,25 @@ partial def substNames (m : List (Name × Syntax)) : Syntax → Syntax
   | .node info k args => .node info k (args.map (substNames m))
   | s => s
 
-/-- A reference to a resource, `R args`: the resource, its declaration, and its arguments. -/
-def resRef (t : Syntax) : CommandElabM (Name × Items × Array Syntax × Array Term) := do
+/-- Every system declared so far (`resource N := π on [ … ]`): what its protocol builds, and the
+components it runs on. -/
+initialize systemExt : SimplePersistentEnvExtension (Name × Syntax × Array (Name × Syntax))
+    (NameMap (Syntax × Array (Name × Syntax))) ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := fun m (n, t, cs) => m.insert n (t, cs)
+    addImportedFn := fun arrs => arrs.foldl (fun m a => a.foldl (fun m (n, t, cs) =>
+      m.insert n (forImport t, cs.map fun (c, s) => (c, forImport s))) m) {}
+  }
+
+/-- A reference to a resource, `R args`: the resource, its declaration, and its arguments. A
+system's faces are those its protocol builds; it takes the variables in scope, not arguments. -/
+partial def resRef (t : Syntax) : CommandElabM (Name × Items × Array Syntax × Array Term) := do
   let (head, args) := if t.isOfKind ``app then (t[0]!, t[1]!.getArgs) else (t, #[])
   let c ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo head
+  if let some (tgt, _) := (systemExt.getState (← getEnv)).find? c then
+    unless args.isEmpty do throwErrorAt t "`{c}` is a system: it takes the variables in scope"
+    let (tc, tIt, _, _) ← resRef tgt
+    return (c, { faces := tIt.honest.map fun f => { f with owner := f.owner <|> some tc } }, #[], #[])
   let some src := (resourceExt.getState (← getEnv)).find? c
     | throwErrorAt head "`{c}` is not a resource declared in this language"
   let params := binderNames src[2]!.getArgs
@@ -105,16 +120,23 @@ def resRef (t : Syntax) : CommandElabM (Name × Items × Array Syntax × Array T
 /-- Which faces of a resource a converter sees. -/
 inductive Sel | honest | eve
 
-/-- The face of the resource a reference names. -/
-def faceOfRef (t : Syntax) (sel : Sel) : CommandElabM View := do
+/-- A face `F` of the resource `c`, as a view: its ports are its owner's `F.Tag`. -/
+def faceView (c : Name) (f : Face) (args : Array Term) : CommandElabM View := do
+  return .face (f.owner.getD c) f.name f.questions (← refTo (c ++ f.name) args)
+
+/-- The face of the resource a reference names. A system's adversarial face `E` is its components',
+side by side (`E.wire.Read`). -/
+partial def faceOfRef (t : Syntax) (sel : Sel) : CommandElabM View := do
   let (c, it, _, args) ← resRef t
-  let mkFace (f : Face) : CommandElabM View := do
-    return .face c f.name f.questions (← refTo (c ++ f.name) args)
   match sel with
-  | .eve => mkFace it.eve
+  | .eve =>
+    if let some (_, comps) := (systemExt.getState (← getEnv)).find? c then
+      return .sum #[(`E, .sum (← comps.mapM fun (n, t) => return (n, ← faceOfRef t .eve)))]
+    faceView c it.eve args
   | .honest =>
     let hs := it.honest
-    if hs.size == 1 then mkFace hs[0]! else return .sum (← hs.mapM fun f => return (f.name, ← mkFace f))
+    if hs.size == 1 then faceView c hs[0]! args
+    else return .sum (← hs.mapM fun f => return (f.name, ← faceView c f args))
 
 /-- A component, `name : R args`: its name and the face of `R` a converter sees. -/
 def compFace (c : Syntax) (sel : Sel) : CommandElabM (Name × View) := do
@@ -547,9 +569,9 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
     for h : k in [0:refs.size] do
       let (n, (c, it, _, args)) := refs[k]
       if let some fi := it.honest.findIdx? (·.name == p) then
-        parts := parts.push (n, .face c p it.honest[fi]!.questions (← refTo (c ++ p) args))
+        parts := parts.push (n, ← faceView c it.honest[fi]! args)
         where_ := where_.push (k, fi)
-    let outer : View := .face tc p parties[ip].questions (← refTo (tc ++ p) tArgs)
+    let outer ← faceView tc parties[ip] tArgs
     genConv (N ++ cn) (.sum parts) outer fields handlers decl
     αs := αs.push (← refTo (ns ++ N ++ cn))
     if let some m := mode then

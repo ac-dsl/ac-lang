@@ -19,6 +19,7 @@ claim's proof. Nothing is assumed beyond the steps' own claims.
 | `s on [x, …]` | `frame`: the rest of the bundle carried alongside |
 | `a ‖ b` | `par` |
 | `p with a := b` | `p`, its component `a` named `b` |
+| `s ^ n` | `pow`: `n` copies side by side, by induction (plain claims) |
 
 **Joints (S10).** At `a ; b`, what `a` builds is what `b` assumes: the same resources, grouped
 alike; names only address components. Composites put their blocking converters in shapes equal to,
@@ -58,15 +59,18 @@ def findRecorded {α : Type} (m : NameMap α) (id : Syntax) : CommandElabM (Opti
 partial def Comp.same : Comp → Comp → Bool
   | .leaf _ t, .leaf _ t' => synEq t t'
   | .group ps, .group ps' => ps.size == ps'.size && (ps.zip ps').all fun (a, b) => a.same b
+  | .pow _ c n, .pow _ c' n' => c.same c' && synEq n n'
   | _, _ => false
 
 partial def Comp.show : Comp → String
   | .leaf n t => s!"{n} : {t.prettyPrint}"
   | .group ps => "[" ++ ", ".intercalate (ps.map Comp.show).toList ++ "]"
+  | .pow n c k => s!"{n} : [{c.show}] ^ {k.prettyPrint}"
 
 partial def Comp.rename (a b : Name) : Comp → Comp
   | .leaf n t => .leaf (if n == a then b else n) t
   | .group ps => .group (ps.map (·.rename a b))
+  | .pow n c k => .pow (if n == a then b else n) c k
 
 /-- A group of parts, or the part alone. -/
 def groupOf (ps : Array Comp) : Comp := if ps.size == 1 then ps[0]! else .group ps
@@ -172,10 +176,9 @@ partial def fold (hs : Hyps) (bundle : Comp) (p : Syntax) : CommandElabM (Hyps �
     return (hs, { a with target := a.target.rename p[2]!.getId p[4]!.getId })
   | _ => throwErrorAt p "unexpected pipeline"
 
-/-- A step: a claim, perhaps on some components only. -/
+/-- A step: a claim, perhaps `n` times side by side, perhaps on some components only. -/
 partial def foldStep (hs : Hyps) (bundle : Comp) (s : Syntax) : CommandElabM (Hyps × Part) := do
   let s := if s.isOfKind ``AcSpec.pStep then s[0]! else s
-  if (optGroup s[1]!).isSome then throwErrorAt s[1]! "`^` is not supported yet"
   let some (c, rStx, tStx, kind) ← findRecorded (claimExt.getState (← getEnv)) s[0]!
     | throwErrorAt s[0]! "`{s[0]!.getId}` is not a claim"
   if kind == .other then
@@ -189,6 +192,17 @@ partial def foldStep (hs : Hyps) (bundle : Comp) (s : Syntax) : CommandElabM (Hy
   let target ← readComp tStx
   let (hs, h) ← hypFor hs c
   let zeta ← refTo (c ++ `zeta)
+  -- `n` copies: the assumed side's blocking restated, copies of a stack being stacks of copies
+  let (h, assumed, target, zeta) ← match optGroup s[1]! with
+    | none => pure ((h : Term), assumed, target, zeta)
+    | some p =>
+      if adv.isSome then
+        throwErrorAt p "`^` composes plain claims: the copies of a party would need names of their own"
+      let n : Term := ⟨p[1]!⟩
+      let h ← `(ACLang.ConstructsAgainst.congr_block (AC.ConstructsAgainst.pow $h $n)
+        (βR' := AC.Converter.comp (AC.Converter.pow $((← assumed.blocked).1) $n) (AC.Converter.pow $zeta $n))
+        (AC.Converter.pow_comp _ _ _) (AC.Converter.Equiv.refl _))
+      pure (h, .pow `_ assumed n, .pow `_ target n, ← `(AC.Converter.pow $zeta $n))
   match optGroup s[2]! with
   | none =>
     unless assumed.same bundle do
