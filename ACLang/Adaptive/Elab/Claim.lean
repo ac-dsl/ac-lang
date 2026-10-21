@@ -37,8 +37,6 @@ structure Watched where
   eve : View
   /-- Each watched face's corruption port, by party. -/
   corrupt : Array (Name × View)
-  /-- The patterns selecting the parts of its adversarial interface. -/
-  epats : Array Term
   /-- The programmed reading of its watched faces, if one is actively corrupted, from `π.takeover`:
   the programs, the system, and the statement and proof that its layer is the default one with
   `π.takeover` on top. -/
@@ -57,7 +55,7 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
   let world ← refTo tc tArgs
   let cIdx := (Array.range faces.size).filter fun i => (modeOf (faces[i]!.name)).isSome
   if cIdx.isEmpty then
-    return { world, H, E, L := none, eve := .sum #[(n, eFace)], corrupt := #[], epats := #[x] }
+    return { world, H, E, L := none, eve := .sum #[(n, eFace)], corrupt := #[] }
   let mut κs : Array Term := #[]
   let mut κPs : Array Term := #[]
   let mut tps : Array TParty := #[]
@@ -101,12 +99,9 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
   -- the faces split apart, each watched or passed on, regrouped: honest, corruption, watched
   let tParts ← faces.mapM fun f => do `(($(← refTo (tc ++ f.name) tArgs)).iface)
   let split ← relabelId H (← nestR tParts (fun a b => `($a ⊕ᵢ $b)) (← `(())))
-    (← (Array.range faces.size).mapM fun ip => injTerm faces.size ip x)
-  let (fAlts, pAlts) ← regroup faces.size cIdx x
   let par ← nestR κs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
   let κ ← `(AC.Converter.comp (AC.Converter.relay $split) (AC.Converter.comp $par (AC.Converter.relay
-      ({ f := fun $fAlts:matchAlt*, hIn := fun $pAlts:matchAlt*, hOut := fun $pAlts:matchAlt* } :
-        AC.Relabel _ (($H ⊕ᵢ $Wc) ⊕ᵢ $L)))))
+      $(← relabelOf (← `(_)) (← `(($H ⊕ᵢ $Wc) ⊕ᵢ $L)) (← regroup faces.size cIdx x) x))))
   -- the programmed reading: the active faces programmed, the programs beside the watched faces
   let programmed := if !tps.any (·.active == some true) then none else some fun takeover => do
     let M ← model
@@ -129,9 +124,7 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
     programmed
     H := ← `($H ⊕ᵢ $Wc), E := ← `($L ⊕ᵢ $E), L := some L
     eve := .sum #[(n, .sum #[(`_watch, .sum watchViews), (`_eve, eFace)])]
-    corrupt
-    epats := (← (Array.range cIdx.size).mapM fun ic => do `(Sum.inl $(← injTerm cIdx.size ic x)))
-      |>.push (← `(Sum.inr $x)) }
+    corrupt }
 
 /-- A bundle, each component watched; nested as written. -/
 partial def Comp.watched (modeOf : Name → Option Bool) (uc : Bool) (x : Ident) :
@@ -142,13 +135,10 @@ partial def Comp.watched (modeOf : Name → Option Bool) (uc : Bool) (x : Ident)
     let ws ← ps.mapM (·.watched modeOf uc x)
     let nest (f : Watched → Term) (g : Term → Term → CommandElabM Term) := do
       nestR (ws.map f) g (← `(()))
-    let mut epats := #[]
-    for h : k in [0:ws.size] do
-      for p in ws[k].epats do epats := epats.push (← injTerm ws.size k p)
     return { world := ← nest (·.world) fun a b => `(AC.Converter.pair $a $b)
              H := ← nest (·.H) fun a b => `($a ⊕ᵢ $b), E := ← nest (·.E) fun a b => `($a ⊕ᵢ $b)
              L := none, eve := .sum (ws.map fun w => (`_part, w.eve))
-             corrupt := ws.foldl (· ++ ·.corrupt) #[], epats }
+             corrupt := ws.foldl (· ++ ·.corrupt) #[] }
 
 /-- What blocks a bundle, its components watched: each watched face idle beside the component's
 blocking converter. -/
@@ -249,8 +239,6 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
     let ty ← `(($lI).A $u)
     return ((cn, View.raw #[Leaf.mk [`Leak] (leakQ ty) u false] lI), ← `(($lI).iface))
   let A ← nestR (engines.map (·.2)) (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let nc := engines.size
-  let advPats ← (Array.range nc).mapM fun ic => injTerm nc ic x
   let ER ← `($A ⊕ᵢ $(wR.E))
   -- `ideal for X := …`, or the target watched
   let ov ← (stx[13]!.getArgs.find? (·.isOfKind ``AcSpec.idealDecl)).mapM fun it => do
@@ -260,9 +248,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
     throwErrorAt stx "`{protoC}.{cn}` is corrupted in its own way, so what the ideal world reveals \
       is not derived: write it, `ideal for X := …`"
   let (HF, EF) := (wT.H, (ov.map (·.2.1)).getD wT.E)
-  let (tEve, tPats) := match ov with
-    | some (_, _, v, _) => (v, #[(x : Term)])
-    | none => (wT.eve, wT.epats)
+  let tEve := (ov.map (·.2.2.1)).getD wT.eve
   let Xi := mkIdent `X
   let Xb : Array (TSyntax ``bracketedBinder) ←
     if uc then pure #[] else pure #[← `(bracketedBinderF| ($Xi : Set String))]
@@ -285,21 +271,16 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   | none, false => throwErrorAt simIt "the simulator is for an honest set: `simulator s for X := …`"
   | some g, true => throwErrorAt g "a UC simulator is one for every honest set: no `for X`"
   | none, true => pure ()
-  let its := if skip then #[] else simIt[5]!.getArgs
-  let fields := (← readItems (its.filter fun i => i.isOfKind ``AcSpec.stateDef ||
-    i.isOfKind ``AcSpec.stateDraw)).fields
-  let handlers := (its.filter (·.isOfKind ``AcSpec.handler)).map fun h =>
-    ({ stx := h.setArg 4 (partyNames ps h[4]!) } : Handler)
+  let (fields, handlers) ← itemsOf (if skip then #[] else simIt[5]!.getArgs) (partyNames ps)
   let outer : View := .sum #[(`_adv, .sum (engines.map (·.1))), (`_eve, wR.eve)]
   let simParams ← if uc then pure #[] else
     pure #[Xb[0]!.raw, (← `(bracketedBinderF| [DecidablePred (· ∈ $Xi)])).raw]
   let (inside, wrap) ← simInside (← tEve.core) tEve
     (if skip then none else (optGroup simIt[3]!).map (·[1]!))
   genConv (N ++ `sim) inside outer fields handlers simIt (params := simParams) (fill := skip)
-  let outPats := (← advPats.mapM fun p => `(Sum.inl $p)) ++ (← wR.epats.mapM fun p => `(Sum.inr $p))
-  let σ ← `(AC.Converter.comp (AC.Converter.relay $(← relabelId EF (← tEve.core)
-      tPats)) (AC.Converter.comp $(← wrap (← refTo (ns ++ N ++ `sim) Xarg))
-      (AC.Converter.relay $(← relabelId (← outer.core) ER outPats))))
+  let σ ← `(AC.Converter.comp (AC.Converter.relay $(← relabelId EF (← tEve.core)))
+      (AC.Converter.comp $(← wrap (← refTo (ns ++ N ++ `sim) Xarg))
+        (AC.Converter.relay $(← relabelId (← outer.core) ER))))
   -- nobody attacking: the adversary faces idle; the resources blocked as in any claim
   let (βs, zView, Z) ← R.blockedW modeOf x
   let (βT, zT) ← blockingFor tComp[2]!
@@ -307,7 +288,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   genAdapter (N ++ `adapter) zView zT
   emit (← `(command|
     noncomputable def $(mkIdent (N ++ `zeta)) := AC.Converter.comp (AC.Converter.relay
-      $(← relabelId Z (← zView.core) (← R.pats x))) $(← refTo (ns ++ N ++ `adapter))))
+      $(← relabelId Z (← zView.core))) $(← refTo (ns ++ N ++ `adapter))))
   let βR ← `(AC.Converter.comp (AC.Converter.par (ACLang.idle $A) $βs)
       (AC.Converter.comp (AC.Converter.relay (AC.Relabel.leftUnitor _)) $(← refTo (ns ++ N ++ `zeta))))
   let βF ← match ov, wT.L with
@@ -320,43 +301,10 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
         (AC.Converter.relay (AC.Relabel.leftUnitor $Zt)))
     | none, none => pure βT
   -- the errors: a reduction, for honest set `X`, sees what the distinguisher sees
-  let reductions := stx[13]!.getArgs.filter (·.isOfKind ``AcSpec.redDecl)
-  let reduction (rn : Name) (avail : Bool) : CommandElabM Term := do
-    let some it := reductions.find? (·[1]!.getId == rn)
-      | throwError "the `where` block declares no reduction `{rn}`"
-    let G ← readRes it[3]!
-    let honest : View := .sum #[(`_h, ← T.view .honest), (`_c, .sum wT.corrupt)]
-    let outer : View := .sum #[(`_honest, honest),
-      (`_adv, if avail then zT else .sum #[(`_a, .sum (engines.map (·.1))), (`_e, wR.eve)])]
-    let gView : View := .sum #[(`_honest, ← G.view .honest), (`_eve, ← G.view .eve)]
-    let it' := it[5]!.getArgs
-    let fields := (← readItems (it'.filter fun i => i.isOfKind ``AcSpec.stateDef ||
-      i.isOfKind ``AcSpec.stateDraw)).fields
-    let handlers := (it'.filter (·.isOfKind ``AcSpec.handler)).map fun h =>
-      ({ stx := h.setArg 4 (partyNames ps h[4]!) } : Handler)
-    genConv (N ++ rn) gView outer fields handlers it (params := simParams)
-    let nw := wT.corrupt.size
-    let hPats ← (#[← `(Sum.inl $x)] ++ (← (Array.range nw).mapM fun ic => do
-      `(Sum.inr $(← injTerm nw ic x)))).mapM fun p => `(Sum.inl $p)
-    let aPats ← if avail then pure #[← `(Sum.inr $x)] else outPats.mapM fun p => `(Sum.inr $p)
-    `(AC.Converter.comp (AC.Converter.relay $(← relabelId (← `(($(← G.iface `H)) ⊕ᵢ ($(← G.iface `E))))
-        (← gView.core) (← (Comp.group #[G, G]).pats x)))
-      (AC.Converter.comp $(← refTo (ns ++ N ++ rn) Xarg) (AC.Converter.relay
-        $(← relabelId (← outer.core) (← `($HF ⊕ᵢ $(if avail then Zt else ER)))
-          (hPats ++ aPats)))))
-  let err (e : Syntax) (avail : Bool) : CommandElabM Term := do
-    match e.getKind with
-    | ``AcSpec.errZero => `(fun _ => (0 : ℝ))
-    | ``AcSpec.errConst => `(fun _ => ($(⟨e[1]!⟩) : ℝ))
-    | ``AcSpec.errVia =>
-      let ρ ← reduction e[2]!.getId avail
-      let eps ← refTo (← liftCoreM <| realizeGlobalConstNoOverloadWithInfo e[0]!)
-      `(fun D => $eps (AC.Converter.comp $ρ D))
-    | _ => throwErrorAt e "an error is `0`, `eps via ρ`, or a number `(e)`"
-  let εs ← err stx[7]! false
-  let εa ← match optGroup stx[11]! with
-    | some a => err a[2]! true
-    | none => `(fun _ => (0 : ℝ))
+  let (εs, εa) ← claimErrs stx fun it avail => do
+    genReduction N it (.sum #[(`_h, ← T.view .honest), (`_c, .sum wT.corrupt)])
+      (if avail then zT else .sum #[(`_a, .sum (engines.map (·.1))), (`_e, wR.eve)])
+      (← `($HF ⊕ᵢ $(if avail then Zt else ER))) (partyNames ps) simParams Xarg
   let Zs : Term ← `(ACLang.downClosure ($(⟨partyNames ps adv[1]!⟩) : Set (Set String)))
   let ℓ ← refTo (protoC ++ `label)
   let ideal ← refTo (ns ++ N ++ `ideal) Xarg

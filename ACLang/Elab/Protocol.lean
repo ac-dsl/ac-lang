@@ -95,7 +95,6 @@ def elabProtocol (stx : Syntax) : CommandElabM ProtocolData := do
   let mut αs : Array Term := #[]
   let mut inIfaces : Array Term := #[]
   let mut alts : Array (TSyntax ``matchAlt) := #[]
-  let mut proofs : Array (TSyntax ``matchAlt) := #[]
   let mut ps : Array PartyData := #[]
   for h : ip in [0:parties.size] do
     let p := parties[ip].name
@@ -128,23 +127,21 @@ def elabProtocol (stx : Syntax) : CommandElabM ProtocolData := do
     -- the regrouping: party `p`'s `k`-th part is component `k`'s face `fi`
     if parts.isEmpty then
       let alt ← `(matchAltExpr| | $(← injTerm parties.size ip x) => nomatch $x)
-      alts := alts.push alt; proofs := proofs.push alt
+      alts := alts.push alt
     for h : kk in [0:where_.size] do
       let (k, fi) := where_[kk]
       let q ← injTerm parties.size ip (← injTerm parts.size kk x)
       let nFaces := (refs.toList.getD k default).2.2.1.honest.size
       let v ← injTerm refs.size k (← injTerm nFaces fi x)
       alts := alts.push (← `(matchAltExpr| | $q => $v))
-      proofs := proofs.push (← `(matchAltExpr| | $q => rfl))
   let HR ← nestR (← refs.mapM fun (_, (c, _, _, args)) => do `(($(← refTo (c ++ `H) args)).iface))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let Q ← nestR inIfaces (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let ρin ← `(({ f := fun $alts:matchAlt*, hIn := fun $proofs:matchAlt*, hOut := fun $proofs:matchAlt* } :
-    AC.Relabel $HR $Q))
+  let ρin ← relabelFn HR Q alts
   let outs ← nestR (← parties.mapM fun f => do `(($(← refTo (tc ++ f.name) tArgs)).iface))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let HT ← `(($(← refTo (tc ++ `H) tArgs)).iface)
-  let ρout ← relabelId outs HT (← (Array.range parties.size).mapM fun ip => injTerm parties.size ip x)
+  let ρout ← relabelId outs HT
   let par ← nestR αs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
   emit (← `(command|
     /-- The protocol: its parties' converters side by side, the ports regrouped by party. -/

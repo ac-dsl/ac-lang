@@ -90,16 +90,6 @@ partial def Comp.view (sel : Sel) : Comp → CommandElabM View
   | .group ps => return .sum (← ps.mapM fun p => return (`_part, ← p.view sel))
   | .pow .. => powUnseen
 
-/-- The patterns selecting each component's ports, nested as the bundle is. -/
-partial def Comp.pats (x : Ident) : Comp → CommandElabM (Array Term)
-  | .leaf .. => return #[x]
-  | .pow .. => powUnseen
-  | .group ps => do
-    let mut out := #[]
-    for h : k in [0:ps.size] do
-      for p in ← ps[k].pats x do out := out.push (← injTerm ps.size k p)
-    return out
-
 /-! ## Blocking converters -/
 
 /-- What blocks a resource: the blocking converter, its parameters, the resource as its declaration
@@ -146,7 +136,7 @@ def elabBlocking (stx : Syntax) (skip : Bool) : CommandElabM Unit := do
   let binders := params.map (⟨·⟩) ++ (← instBinders M params held stx)
   let args := (binderNames params).map fun n => (mkIdent n : Term)
   let outer ← if skip then pure (View.sum #[]) else do
-    genFace N M binders args { name := `out, questions := outQs }
+    genFace N M binders { name := `out, questions := outQs }
     let full := (← getCurrNamespace) ++ N
     pure (.face full `out outQs (← refTo (full ++ `out) args) false)
   genConv N inner outer fields handlers stx (params := params)
@@ -194,11 +184,7 @@ def simInside (E : Term) (eve : View) (uses : Option Syntax) :
   let W ← readRes u
   let inner : View := .sum #[(`_eve, eve), (`_uses, .sum #[(`_h, ← W.view .honest), (`_e, ← W.view .eve)])]
   let (HW, EW) := (← W.iface `H, ← W.iface `E)
-  let x ← fresh
-  let ws ← W.pats x
-  let pats := #[← `(Sum.inl $x)] ++ (← ws.mapM fun p => `(Sum.inr (Sum.inl $p))) ++
-    (← ws.mapM fun p => `(Sum.inr (Sum.inr $p)))
-  let rel ← relabelId (← `($E ⊕ᵢ ($HW ⊕ᵢ $EW))) (← inner.core) pats
+  let rel ← relabelId (← `($E ⊕ᵢ ($HW ⊕ᵢ $EW))) (← inner.core)
   let world ← W.world
   return (inner, fun sim => `(AC.Converter.comp (AC.Converter.relay (AC.Relabel.rightUnitorInv $E))
     (AC.Converter.comp (AC.Converter.parR $E $world) (AC.Converter.comp (AC.Converter.relay $rel) $sim))))
@@ -270,6 +256,46 @@ def elabAssumption (stx : Syntax) : CommandElabM Unit := do
 
 /-! ## Claims -/
 
+/-- A converter's state and handlers, from its items; `prep` rewrites each handler's body. -/
+def itemsOf (its : Array Syntax) (prep : Syntax → Syntax := id) :
+    CommandElabM (Array Field × Array Handler) := do
+  let fields := (← readItems (its.filter fun i =>
+    i.isOfKind ``AcSpec.stateDef || i.isOfKind ``AcSpec.stateDraw)).fields
+  return (fields, (its.filter (·.isOfKind ``AcSpec.handler)).map fun h => { stx := h.setArg 4 (prep h[4]!) })
+
+/-- **The reduction an error `eps via ρ` names**, `N.ρ`, from its declaration `it`: from the game's
+faces to the claim's outside, `honest` beside `adv`, whose interface in the core is `out`. -/
+def genReduction (N : Name) (it : Syntax) (honest adv : View) (out : Term)
+    (prep : Syntax → Syntax := id) (params : Array Syntax := #[]) (args : Array Term := #[]) :
+    CommandElabM Term := do
+  let G ← readRes it[3]!
+  let outer : View := .sum #[(`_honest, honest), (`_adv, adv)]
+  let gView : View := .sum #[(`_honest, ← G.view .honest), (`_eve, ← G.view .eve)]
+  let (fields, handlers) ← itemsOf it[5]!.getArgs prep
+  genConv (N ++ it[1]!.getId) gView outer fields handlers it (params := params)
+  `(AC.Converter.comp (AC.Converter.relay
+      $(← relabelId (← `(($(← G.iface `H)) ⊕ᵢ ($(← G.iface `E)))) (← gView.core)))
+    (AC.Converter.comp $(← refTo ((← getCurrNamespace) ++ N ++ it[1]!.getId) args)
+      (AC.Converter.relay $(← relabelId (← outer.core) out))))
+
+/-- A claim's errors, security and availability: `0`, a number `(e)`, or an assumption's error at the
+distinguisher with the reduction `red ρ avail` absorbed (`eps via ρ`). -/
+def claimErrs (stx : Syntax) (red : Syntax → Bool → CommandElabM Term) : CommandElabM (Term × Term) := do
+  let err (e : Syntax) (avail : Bool) : CommandElabM Term := do
+    match e.getKind with
+    | ``AcSpec.errZero => `(fun _ => (0 : ℝ))
+    | ``AcSpec.errConst => `(fun _ => ($(⟨e[1]!⟩) : ℝ))
+    | ``AcSpec.errVia =>
+      let some it := stx[13]!.getArgs.find? fun i => i.isOfKind ``AcSpec.redDecl && i[1]!.getId == e[2]!.getId
+        | throwErrorAt e[2]! "the `where` block declares no reduction `{e[2]!.getId}`"
+      let ρ ← red it avail
+      let eps ← refTo (← liftCoreM <| realizeGlobalConstNoOverloadWithInfo e[0]!)
+      `(fun D => $eps (AC.Converter.comp $ρ D))
+    | _ => throwErrorAt e "an error is `0`, `eps via ρ`, or a number `(e)`"
+  return (← err stx[7]! false, ← match optGroup stx[11]! with
+    | some a => err a[2]! true
+    | none => `(fun _ => (0 : ℝ)))
+
 /-- **Elaborate `claim c : R -[ π, e ]-> T where …`**. -/
 def elabClaim (stx : Syntax) : CommandElabM Unit := do
   let N := stx[1]!.getId
@@ -279,41 +305,29 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
   let tComp := stx[9]!
   unless tComp.isOfKind ``AcSpec.comp do throwErrorAt tComp "a claim builds one resource"
   let T : Comp := .leaf tComp[0]!.getId tComp[2]!
-  -- the `where` block: the simulator and the reductions
-  let simN := N ++ `sim
+  -- the `where` block: the simulator; the reductions are read by `claimErrs`
   let mut sim : Option (Term → CommandElabM Term) := none
-  let mut reductions : Array (Name × Syntax) := #[]
   for it in stx[13]!.getArgs do
     match it.getKind with
     | ``AcSpec.simDecl | ``AcSpec.simSkip =>
       if (optGroup it[2]!).isSome then throwErrorAt it[2]! "`for X` names an honest set; nobody is \
         corrupted here"
       let skip := it.isOfKind ``AcSpec.simSkip
-      let it' := if skip then #[] else (it[5]!).getArgs
-      let fields := (← readItems (it'.filter fun i => i.isOfKind ``AcSpec.stateDef ||
-        i.isOfKind ``AcSpec.stateDraw)).fields
-      let handlers := (it'.filter (·.isOfKind ``AcSpec.handler)).map ({ stx := · })
+      let (fields, handlers) ← itemsOf (if skip then #[] else it[5]!.getArgs)
       let eve ← T.view .eve
-      let (inside, wrap) ← simInside (← eve.core) eve
-        (if skip then none else (optGroup it[3]!).map (·[1]!))
-      genConv simN inside (← R.view .eve) fields handlers it
+      let (inside, wrap) ← simInside (← eve.core) eve (if skip then none else (optGroup it[3]!).map (·[1]!))
+      genConv (N ++ `sim) inside (← R.view .eve) fields handlers it
       sim := some wrap
-    | ``AcSpec.redDecl => reductions := reductions.push (it[1]!.getId, it)
+    | ``AcSpec.redDecl => pure ()
     | ``AcSpec.idealDecl => throwErrorAt it "`ideal` names the ideal world of an honest set; nobody \
         is corrupted here"
     | _ => throwErrorAt it "unexpected item"
   let some wrap := sim | throwErrorAt stx "a claim declares its simulator"
-  -- the worlds
-  let ER ← R.iface `E
-  let HF ← T.iface `H
-  let x ← fresh
-  let pats ← R.pats x
-  -- the protocol, behind the relay from the pair's ports to its classical interface
-  let protoC ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo stx[5]!
-  let π ← refTo protoC
-  -- the simulator, behind the relay from its classical interface to the pair's
-  let σ ← `(AC.Converter.comp $(← wrap (← refTo (ns ++ simN)))
-      (AC.Converter.relay $(← relabelId (← (← R.view .eve).core) ER pats)))
+  -- the worlds; the protocol and the simulator behind relays between classical and core ports
+  let (ER, HF) := (← R.iface `E, ← T.iface `H)
+  let π ← refTo (← liftCoreM <| realizeGlobalConstNoOverloadWithInfo stx[5]!)
+  let σ ← `(AC.Converter.comp $(← wrap (← refTo (ns ++ N ++ `sim)))
+      (AC.Converter.relay $(← relabelId (← (← R.view .eve).core) ER)))
   -- blocking: the components' side by side, adapted to the target's outside; and the target's
   let (βs, zView, Z) ← R.blocked
   let (βT, zT) ← blockingFor tComp[2]!
@@ -321,43 +335,11 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
   emit (← `(command|
     /-- The adapter from what blocks the assumed resources to the target's benign outside. -/
     noncomputable def $(mkIdent (N ++ `zeta)) := AC.Converter.comp (AC.Converter.relay
-      $(← relabelId Z (← zView.core) pats)) $(← refTo (ns ++ N ++ `adapter))))
+      $(← relabelId Z (← zView.core))) $(← refTo (ns ++ N ++ `adapter))))
   let βR ← `(AC.Converter.comp $βs $(← refTo (ns ++ N ++ `zeta)))
-  -- the errors
-  let reduction (rn : Name) (avail : Bool) : CommandElabM Term := do
-    let some (_, it) := reductions.find? (·.1 == rn)
-      | throwError "the `where` block declares no reduction `{rn}`"
-    let G ← readRes it[3]!
-    let outer : View := .sum #[(`_honest, ← T.view .honest),
-      (`_adv, ← if avail then pure zT else R.view .eve)]
-    let gView : View := .sum #[(`_honest, ← G.view .honest), (`_eve, ← G.view .eve)]
-    let it' := it[5]!.getArgs
-    let fields := (← readItems (it'.filter fun i => i.isOfKind ``AcSpec.stateDef ||
-      i.isOfKind ``AcSpec.stateDraw)).fields
-    genConv (N ++ rn) gView outer fields ((it'.filter (·.isOfKind ``AcSpec.handler)).map ({ stx := · }))
-      it
-    let gPats ← (Comp.group #[G, G]).pats x
-    let advCore ← if avail then zT.core else pure ER
-    let oPats ← (Comp.group #[T, if avail then T else R]).pats x
-    let _ := oPats
-    `(AC.Converter.comp (AC.Converter.relay $(← relabelId (← `(($(← G.iface `H)) ⊕ᵢ ($(← G.iface `E))))
-        (← gView.core) gPats))
-      (AC.Converter.comp $(← refTo (ns ++ N ++ rn)) (AC.Converter.relay
-        $(← relabelId (← outer.core) (← `($HF ⊕ᵢ $advCore))
-          (← (Comp.group #[T, if avail then T else R]).pats x)))))
-  let err (e : Syntax) (avail : Bool) : CommandElabM Term := do
-    match e.getKind with
-    | ``AcSpec.errZero => `(fun _ => (0 : ℝ))
-    | ``AcSpec.errConst => `(fun _ => ($(⟨e[1]!⟩) : ℝ))
-    | ``AcSpec.errVia =>
-      let ρ ← reduction e[2]!.getId avail
-      let eps ← refTo (← liftCoreM <| realizeGlobalConstNoOverloadWithInfo e[0]!)
-      `(fun D => $eps (AC.Converter.comp $ρ D))
-    | _ => throwErrorAt e "an error is `0`, `eps via ρ`, or a number `(e)`"
-  let εs ← err stx[7]! false
-  let εa ← match optGroup stx[11]! with
-    | some a => err a[2]! true
-    | none => `(fun _ => (0 : ℝ))
+  let (εs, εa) ← claimErrs stx fun it avail => do
+    genReduction N it (← T.view .honest) (← if avail then pure zT else R.view .eve)
+      (← `($HF ⊕ᵢ $(← if avail then zT.core else pure ER)))
   emit (← `(command|
     /-- The claim's statement: from what it assumes, the protocol constructs what it builds. -/
     noncomputable def $(mkIdent (N ++ `statement)) : Prop :=

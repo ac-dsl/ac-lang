@@ -6,6 +6,7 @@ constant, the instance arguments a declaration needs, and the small builders of 
 nesting to the right, injections into nested sums, relabellings proved port by port.
 -/
 import ACLang.Read
+import ACLang.Target.Ports
 import ACLang.Target.Scheme
 import ACLang.Target.Pow.Basic
 import ACLang.Target.Compose
@@ -126,37 +127,18 @@ partial def substNames (m : List (Name × Syntax)) : Syntax → Syntax
   | .node info k args => .node info k (args.map (substNames m))
   | s => s
 
-/-- A relabelling that is the identity on ports, between interfaces with the same ports: proved by
-`rfl` at each of `pats`. -/
-def relabelId (P Q : Term) (pats : Array Term) : CommandElabM Term := do
-  let alts ← pats.mapM fun p => `(matchAltExpr| | $p => rfl)
-  `(({ f := id, hIn := fun $alts:matchAlt*, hOut := fun $alts:matchAlt* } : AC.Relabel $P $Q))
+/-- A relabelling that is the identity on ports, between interfaces with the same ports. -/
+def relabelId (P Q : Term) : CommandElabM Term :=
+  `(({ f := id, hIn := by ports_rfl, hOut := by ports_rfl } : AC.Relabel $P $Q))
 
-/-- A relabelling's `f`, and its proofs: `rfl` at each pattern, or none at a port that does not
-exist. -/
-def relabelAlts (pats : Array (Term × Option Term)) (x : Ident) :
-    CommandElabM (Array (TSyntax ``matchAlt) × Array (TSyntax ``matchAlt)) := do
-  let mut fs := #[]
-  let mut ps := #[]
-  for (q, v) in pats do
-    match v with
-    | some v =>
-      fs := fs.push (← `(matchAltExpr| | $q => $v))
-      ps := ps.push (← `(matchAltExpr| | $q => rfl))
-    | none =>
-      fs := fs.push (← `(matchAltExpr| | $q => nomatch $x))
-      ps := ps.push (← `(matchAltExpr| | $q => nomatch $x))
-  return (fs, ps)
+/-- A relabelling, from the alternatives of its `f`. -/
+def relabelFn (P Q : Term) (fs : Array (TSyntax ``matchAlt)) : CommandElabM Term :=
+  `(({ f := fun $fs:matchAlt*, hIn := by ports_rfl, hOut := by ports_rfl } : AC.Relabel $P $Q))
 
-/-- A relabelling, from its patterns. -/
+/-- A relabelling, from where each port goes: `none` at a port that does not exist. -/
 def relabelOf (P Q : Term) (pats : Array (Term × Option Term)) (x : Ident) : CommandElabM Term := do
-  let (fs, ps) ← relabelAlts pats x
-  `(({ f := fun $fs:matchAlt*, hIn := fun $ps:matchAlt*, hOut := fun $ps:matchAlt* } : AC.Relabel $P $Q))
-
-/-- Proofs `rfl` at each pattern, as a function. -/
-def rflAt (pats : Array (Term × Bool)) (x : Ident) : CommandElabM Term := do
-  let alts ← pats.mapM fun (q, ok) => if ok then `(matchAltExpr| | $q => rfl)
-    else `(matchAltExpr| | $q => nomatch $x)
-  `(fun $alts:matchAlt*)
+  relabelFn P Q (← pats.mapM fun (q, v) => match v with
+    | some v => `(matchAltExpr| | $q => $v)
+    | none => `(matchAltExpr| | $q => nomatch $x))
 
 end ACLang.Elab

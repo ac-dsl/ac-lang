@@ -35,25 +35,18 @@ def customView (N : Name) (block : Syntax) : CommandElabM View := do
   return .face N `E (← customFace block).questions (← refTo (N ++ `E)) false
 
 /-- The relabelling that regroups, party by party, `party ⊕ corruption ⊕ adversary` into the honest
-ports, then the corruption ports, then the adversary faces: its `f`, and its proofs. -/
-def regroup (n : Nat) (corrupt : Array Nat) (x : Ident) :
-    CommandElabM (Array (TSyntax ``matchAlt) × Array (TSyntax ``matchAlt)) := do
-  let mut fAlts := #[]
-  let mut pAlts := #[]
+ports, then the corruption ports, then the adversary faces: where each port goes. -/
+def regroup (n : Nat) (corrupt : Array Nat) (x : Ident) : CommandElabM (Array (Term × Option Term)) := do
+  let mut out := #[]
   for ip in [0:n] do
     let ic? := corrupt.findIdx? (· == ip)
     let own ← if ic?.isSome then `(Sum.inl (Sum.inl $x)) else pure (x : Term)
-    let q ← `(Sum.inl (Sum.inl $(← injTerm n ip x)))
-    fAlts := fAlts.push (← `(matchAltExpr| | $q => $(← injTerm n ip own)))
-    pAlts := pAlts.push (← `(matchAltExpr| | $q => rfl))
+    out := out.push (← `(Sum.inl (Sum.inl $(← injTerm n ip x))), some (← injTerm n ip own))
     if let some ic := ic? then
-      let qc ← `(Sum.inl (Sum.inr $(← injTerm corrupt.size ic x)))
-      fAlts := fAlts.push (← `(matchAltExpr| | $qc => $(← injTerm n ip (← `(Sum.inl (Sum.inr $x))))))
-      pAlts := pAlts.push (← `(matchAltExpr| | $qc => rfl))
-      let qa ← `(Sum.inr $(← injTerm corrupt.size ic x))
-      fAlts := fAlts.push (← `(matchAltExpr| | $qa => $(← injTerm n ip (← `(Sum.inr $x)))))
-      pAlts := pAlts.push (← `(matchAltExpr| | $qa => rfl))
-  return (fAlts, pAlts)
+      out := out.push (← `(Sum.inl (Sum.inr $(← injTerm corrupt.size ic x))),
+        some (← injTerm n ip (← `(Sum.inl (Sum.inr $x)))))
+      out := out.push (← `(Sum.inr $(← injTerm corrupt.size ic x)), some (← injTerm n ip (← `(Sum.inr $x))))
+  return out
 
 /-! ## The programmed reading
 
@@ -135,40 +128,20 @@ def layerProof (M : Term) (ps : Array TParty) (leafEq : Term) (A : Term) (x : Id
   -- the adversary faces, a part for every party
   let L ← nestR (← ps.mapM fun p => if p.active.isSome then `(($(p.adv)).iface)
       else `((AC.Interface.empty (C := $M)))) (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  -- the corruptible parties' adversary faces, matched with theirs among all
   let mut wPats := #[]
   let mut w'Pats := #[]
-  let mut huPats := #[]
-  let mut hvPats := #[]
-  let (_, ias) := TParty.indices ps
-  let na := (ias.filterMap id).size
   for h : ip in [0:n] do
-    let p := ps[ip]
-    let inl (t : Term) : CommandElabM Term := `(Sum.inl $t)
-    let inr (t : Term) : CommandElabM Term := `(Sum.inr $t)
-    match p.active, ics[ip]! with
+    match ps[ip].active, ics[ip]! with
     | some _, some ic =>
       wPats := wPats.push (← injTerm n ip x, some (← injTerm nc ic x))
       w'Pats := w'Pats.push (← injTerm nc ic x, some (← injTerm n ip x))
-      huPats := huPats ++ #[(← inl (← injTerm n ip (← inl x)), true),
-        (← inl (← injTerm n ip (← inr x)), true), (← inr (← injTerm n ip x), true)]
-      hvPats := hvPats ++ #[(← inl (← inr (← injTerm nc ic x)), true),
-        (← inr (← inr (← injTerm nc ic x)), true)]
-      if let some ia := ias[ip]! then
-        hvPats := hvPats.push (← inr (← inl (← injTerm na ia x)), true)
-    | _, _ =>
-      wPats := wPats.push (← injTerm n ip x, none)
-      huPats := huPats ++ #[(← inl (← injTerm n ip x), true), (← inr (← injTerm n ip x), false)]
-    hvPats := hvPats.push (← inl (← inl (← injTerm n ip x)), true)
+    | _, _ => wPats := wPats.push (← injTerm n ip x, none)
   let w ← relabelOf A L wPats x
   let w' ← relabelOf L A w'Pats x
-  let hw ← rflAt (w'Pats.map fun (q, _) => (q, true)) x
-  let hu ← rflAt huPats x
-  let hv ← rflAt hvPats x
   `(tactic| (
     refine ACLang.layer_takeover $hpar (ACLang.Unzips.slide $hU _ _ _ _ $w $w' ?_ ?_ ?_)
-    · exact $hw
-    · exact $hu
-    · exact $hv))
+    all_goals ports_rfl))
 
 /-- **`π.takeover`**: each active party's `κ`, on its face and corruption port of the honest ports
 `HT ⊕ Wc`, the programs beside; and the proof that it passes corruptions on. -/
@@ -226,8 +199,7 @@ def genTakeover (N : Name) (M : Term) (ps : Array TParty) (HT Wc : Term) (ℓ : 
         ($(← refTo (ns ++ N ++ `takeover))).Transparent $ℓ (AC.honestLabels $ℓ $P) := by
       refine AC.Converter.Transparent.comp (AC.Converter.transparent_relay _ ?_)
         (AC.Converter.Transparent.comp $pf (AC.Converter.transparent_relay _ ?_))
-      · exact $(← rflAt (k₁.map fun (q, _) => (q, true)) x)
-      · exact $(← rflAt (k₂.map fun (q, _) => (q, true)) x)))
+      all_goals ports_rfl))
 
 /-- **The corruptible protocol**, if some party says `corrupted:`: each corruptible party's engine,
 the protocol on the resources below watched (`π.corruptible`), its labels, the proof that it passes
@@ -279,7 +251,7 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
           let isAdv (h : Handler) := h.stx[1]!.getId.components.head? == some `E
           let fE ← customFace block
           let held := (fE.questions.map fun q => #[q.payload, q.answer]).flatten.filterMap id
-          genFace (N ++ cn) M (← instBinders M #[] held block) #[] fE
+          genFace (N ++ cn) M (← instBinders M #[] held block) fE
           let vE ← customView (ns ++ N ++ cn) block
           let overrides := hs.filter (!isAdv ·)
           let (over, _) ← matchHandlers outer overrides true block
@@ -358,12 +330,11 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
       `($Hk ⊕ᵢ $Wk))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let mut altsC : Array (TSyntax ``matchAlt) := #[]
-  let mut proofsC : Array (TSyntax ``matchAlt) := #[]
   for h : ip in [0:parties.size] do
     let (where_, c) := seats[ip]!
     if where_.isEmpty then
       let alt ← `(matchAltExpr| | $(← injTerm parties.size ip x) => nomatch $x)
-      altsC := altsC.push alt; proofsC := proofsC.push alt
+      altsC := altsC.push alt
     for h : kk in [0:where_.size] do
       let (k, fi) := where_[kk]
       let nFaces := (refs.toList.getD k default).2.2.1.honest.size
@@ -373,7 +344,6 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
       let face ← injTerm nFaces fi x
       let v ← injTerm refs.size k (← if watched then `(Sum.inl $face) else pure face)
       altsC := altsC.push (← `(matchAltExpr| | $q => $v))
-      proofsC := proofsC.push (← `(matchAltExpr| | $q => rfl))
       if c then
         -- the party's `kk`-th corruption port: component `k`'s, at this party's face
         let ws := sortNat (watchedAt k)
@@ -382,10 +352,8 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
         let u ← `(())
         let pc ← injTerm refs.size k (← `(Sum.inr $(← injTerm ws.size iw u)))
         altsC := altsC.push (← `(matchAltExpr| | $qc => $pc))
-        proofsC := proofsC.push (← `(matchAltExpr| | $qc => rfl))
   let QC ← nestR inIfacesC (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let ρinC ← `(({ f := fun $altsC:matchAlt*, hIn := fun $proofsC:matchAlt*, hOut := fun $proofsC:matchAlt* } :
-    AC.Relabel $HRc $QC))
+  let ρinC ← relabelFn HRc QC altsC
   let labelIn ← nestR (← (Array.range refs.size).mapM fun k => do
       let ws := sortNat (watchedAt k)
       if ws.isEmpty then `(fun _ => none) else
@@ -397,7 +365,6 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
     abbrev $(mkIdent (N ++ `labelIn)) : ($HRc).Port → Option String := $labelIn))
   -- the corruptible protocol: the parties' outsides regrouped into honest, corruption, adversary
   let parC ← nestR αcs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
-  let (fAlts, pAlts) ← regroup parties.size (corrupt.map (·.1)) x
   let P ← nestR outsC (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let A ← nestR advs (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   emit (← `(command|
@@ -406,8 +373,7 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
     noncomputable def $(mkIdent (N ++ `corruptible)) :
         AC.Converter (C := $M) $HRc (($HT ⊕ᵢ $Wc) ⊕ᵢ $A) :=
       AC.Converter.comp (AC.Converter.relay $ρinC) (AC.Converter.comp $parC (AC.Converter.relay
-        ({ f := fun $fAlts:matchAlt*, hIn := fun $pAlts:matchAlt*, hOut := fun $pAlts:matchAlt* } :
-          AC.Relabel $P (($HT ⊕ᵢ $Wc) ⊕ᵢ $A))))))
+        $(← relabelOf P (← `(($HT ⊕ᵢ $Wc) ⊕ᵢ $A)) (← regroup parties.size (corrupt.map (·.1)) x) x)))))
   -- it passes corruptions on, and nothing else: party by party, then through the relays
   let pf ← nestR (← (Array.range parties.size).mapM fun ip => do
       let cn := ps[ip]!.cn
@@ -425,8 +391,7 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
           (AC.honestLabels $(← refTo (ns ++ N ++ `label)) $A) := by
       refine AC.Converter.Transparent.comp (AC.Converter.transparent_relay _ ?_)
         (AC.Converter.Transparent.comp $pf (AC.Converter.transparent_relay _ ?_))
-      · exact fun $proofsC:matchAlt*
-      · exact fun $pAlts:matchAlt*))
+      all_goals ports_rfl))
   -- the programmed reading: the active parties' engines programmed, and `π.takeover` pulled out
   unless tps.any (·.active == some true) do return
   let ℓ ← refTo (ns ++ N ++ `label)

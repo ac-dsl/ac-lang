@@ -21,39 +21,11 @@ parameter needs `CanHold M τ`; a parameter drawn uniformly, `Fintype` and `None
 used as a table key or tested for membership, `DecidableEq`. They become instance arguments of every
 generated definition, so a user of `N` at a concrete model and types never sees them.
 -/
-import ACLang.Elab.Stmt
-import ACLang.Elab.Emit
+import ACLang.Elab.Decl
 
 namespace ACLang.Elab
 
 open Lean Elab Command Lean.Parser.Term
-
-/-! ## Faces -/
-
-/-- `N.F.Tag` and `N.F : CIface M`. -/
-def genFace (N : Name) (M : Term) (binders : Array (TSyntax ``bracketedBinder)) (args : Array Term)
-    (f : Face) : CommandElabM Unit := do
-  let tagN := mkIdent (N ++ f.name ++ `Tag)
-  let ctors ← f.questions.mapM fun q => `(Lean.Parser.Command.ctor| | $(mkIdent q.tag):ident)
-  emit (← `(command| inductive $tagN where $ctors:ctor* deriving DecidableEq))
-  let alt (rhs : Question → CommandElabM Term) : CommandElabM Term := do
-    if f.questions.isEmpty then return ← `(fun i => nomatch i)
-    let alts ← f.questions.mapM fun q => do
-      let r ← rhs q
-      `(matchAltExpr| | .$(mkIdent q.tag):ident => $r)
-    `(fun $alts:matchAlt*)
-  let (Q, A) := (← alt (payloadType ·.payload), ← alt (payloadType ·.answer))
-  let instOf (t : Option Term) : CommandElabM Term := do
-    `(inferInstanceAs (ACLang.CanHold $M $(← payloadType t)))
-  let (instQ, instA) := (← alt (instOf ·.payload), ← alt (instOf ·.answer))
-  emit (← `(command|
-    @[reducible] noncomputable def $(mkIdent (N ++ f.name)) $binders* : ACLang.CIface $M where
-      Port := $tagN
-      Q := $Q
-      A := $A
-      canQ := $instQ
-      canA := $instA))
-  let _ := args
 
 /-! ## The answer to one question -/
 
@@ -94,79 +66,31 @@ def readResource (stx : Syntax) : CommandElabM Items := do
 
 /-- **Elaborate `resource N (params) where …`**, classically: its rules are classical code. -/
 def elabResourceC (stx : Syntax) (it : Items) : CommandElabM Unit := do
-  let M ← model
-  let nameId : Ident := ⟨stx[1]!⟩
-  let N := nameId.getId
-  let params := stx[2]!.getArgs
-  let mut held := it.fields.map (·.type)
-  for f in it.faces do
-    for q in f.questions do
-      held := held ++ #[← payloadType q.payload, ← payloadType q.answer]
-  let binders := params.map (⟨·⟩) ++ (← instBinders M params held stx[4]!)
-  let args := (binderNames params).map fun n => (mkIdent n : Term)
+  let held ← it.faces.foldlM (init := it.fields.map (·.type)) fun acc f => do
+    return acc ++ (← f.questions.flatMapM fun q => do return #[← payloadType q.payload, ← payloadType q.answer])
+  let d ← declCtx stx[1]!.getId stx[2]!.getArgs held stx[4]!
   let faces := it.honest.push it.eve
-  for f in faces do genFace N M binders args f
-  -- references by root-qualified name: inside `def N`, a bare `N.res` would be a field of `N`
-  let ns ← getCurrNamespace
-  let app (n : Name) : CommandElabM Term := refTo (ns ++ N ++ n) args
-  let H ← sumFaces (← it.honest.mapM (app ·.name))
-  emit (← `(command| @[reducible] noncomputable def $(mkIdent (N ++ `H)) $binders* : ACLang.CIface $M := $H))
-  let (appH, appE) := (← app `H, ← app `E)
-  emit (← `(command| @[reducible] noncomputable def $(mkIdent (N ++ `O)) $binders* : ACLang.CIface $M :=
-    ACLang.CIface.sum $appH $appE))
-  let appO ← app `O
-  -- the state
-  let regTys ← it.fields.mapM fun f => `(ACLang.RegTy.of (C := $M) $(f.type))
-  let Ts ← `([$regTys,*])
-  let vars := it.fields.foldl (fun acc f => acc ++ patVars f.pat) #[]
-  let state ← tupleOf (it.fields.map (·.pat))
-  let mut initItems : Array (TSyntax `doElem) := #[]
-  for f in it.fields do
-    let (p, τ) := (f.pat, f.type)
-    if f.draw then
-      let d ← drawOf f.init
-      initItems := initItems.push (← `(doElem| let $p:term ← ($d : ACLang.Eff _ $τ)))
-    else
-      initItems := initItems ++ (← letTyped p τ f.init)
-  let initSeq ← mkSeq (initItems.push (← `(doElem| pure $state)))
-  emit (← `(command|
-    noncomputable def $(mkIdent (N ++ `init)) $binders* :
-        ACLang.Eff (ACLang.CIface.empty (C := $M)) (ACLang.Vals ($Ts : List (ACLang.RegTy $M))) := do
-      $initSeq:doSeq))
+  for f in faces do genFace d.N d.M d.binders f
+  let (H, E, O) ← d.emitFaces `ACLang.CIface it.honest
+  let st ← cState d.M it.fields
+  d.emitInitC it.fields st
   -- the rules
-  let ctx : Ctx := { fields := vars, state }
+  let ctx : Ctx := { fields := st.vars, state := st.state }
   let x ← fresh
   let mut alts : Array (TSyntax ``matchAlt) := #[]
   for h : fi in [0:faces.size] do
     let f := faces[fi]
     for q in f.questions do
       let rs := it.rules.filter fun r => r.face == f.name && r.tag == q.tag
-      let rhs ← withRef q.ref <| genQuestion ctx f.name rs q x
-      let inFace ← injTerm it.honest.size fi (← `(.$(mkIdent q.tag):ident))
-      let pat ← if f.name == `E then `(Sum.inr .$(mkIdent q.tag):ident) else `(Sum.inl $inFace)
-      -- the state's values, read with their declared types, then the fields as mutable locals
-      let vs ← it.fields.mapM fun _ => fresh
-      let reads ← (it.fields.zip vs).foldlM (init := #[]) fun acc (f, v) => do
-        return acc ++ (← letTyped f.pat f.type v)
-      let mutLets ← vars.mapM fun v => `(doElem| let mut $v:ident := $v)
-      let seq ← mkSeq (reads ++ mutLets ++ rhs)
-      -- the block's type, spelled out, so that its body is typed concretely
-      let ty ← `($(← payloadType q.answer) × $(← it.fields.foldrM (fun f b => `($(f.type) × $b)) (← `(PUnit))))
-      alts := alts.push (← `(matchAltExpr| | $pat, $x, $(← tupleOf vs) =>
-        show ACLang.Eff _ $ty from do $seq:doSeq))
+      alts := alts.push (← altC it.fields st (← resourcePort it.honest.size fi f q) x q.answer
+        (← withRef q.ref <| genQuestion ctx f.name rs q x))
   emit (← `(command|
-    noncomputable def $(mkIdent (N ++ `handler)) $binders* :
-        ACLang.CIface.Handler (ACLang.CIface.empty (C := $M)) $appO $Ts :=
+    noncomputable def $(mkIdent (d.N ++ `handler)) $(d.binders)* :
+        ACLang.CIface.Handler (ACLang.CIface.empty (C := $(d.M))) $O $(st.Ts) :=
       fun j q v => match j, q, v with $alts:matchAlt*))
-  let (appInit, appHandler) := (← app `init, ← app `handler)
   emit (← `(command|
-    noncomputable def $(mkIdent (N ++ `res)) $binders* : AC.Resource (C := $M) ($appO).iface :=
-      ACLang.CIface.Handler.res $appInit $appHandler))
-  let appRes ← app `res
-  emit (← `(command|
-    noncomputable def $(mkIdent N) $binders* :
-        AC.Converter (AC.Interface.empty (C := $M)) (($appH).iface ⊕ᵢ ($appE).iface) :=
-      ($appRes).toConv.comp (AC.Converter.relay (ACLang.CIface.sumRelabel $appH $appE))))
-  modifyEnv (resourceExt.addEntry · ((← getCurrNamespace) ++ N, stx))
+    noncomputable def $(mkIdent (d.N ++ `res)) $(d.binders)* : AC.Resource (C := $(d.M)) ($O).iface :=
+      ACLang.CIface.Handler.res $(← d.app `init) $(← d.app `handler)))
+  d.emitSystem `ACLang.CIface H E stx
 
 end ACLang.Elab

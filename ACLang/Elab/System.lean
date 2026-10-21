@@ -48,10 +48,7 @@ def elabSystem (stx : Syntax) : CommandElabM Unit := do
     $(← eve.iface)))
   let (NH, NE) := (← refTo (ns ++ N ++ `H), ← refTo (ns ++ N ++ `E))
   let ER ← R.iface `E
-  let x ← fresh
-  let pats := #[← `(Sum.inl $x)] ++ (← (← R.pats x).mapM fun p => `(Sum.inr $p))
   let out ← relabelId (← `(($(← refTo (tc ++ `H) tArgs)).iface ⊕ᵢ $ER)) (← `(($NH).iface ⊕ᵢ ($NE).iface))
-    pats
   emit (← `(command|
     /-- The system: the protocol, run on the resources it assumes. -/
     noncomputable def $(mkIdent N) :
