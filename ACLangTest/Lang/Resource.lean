@@ -60,12 +60,15 @@ resource SILENT := WIRE with
   -- A wire Eve cannot write to: her injections go nowhere.
   rule inject: on E.Inject _ do reply E.Done
 
+unseal SILENT.res WIRE.res in
 example : (SILENT.res Nat).State = (WIRE.res Nat).State := rfl
 
 /-- The coin is a system of the core. -/
 example : AC.Converter AC.Interface.empty ((COIN.H).iface ⊕ᵢ (COIN.E).iface) := COIN
 
-/-- Asked from a known state, the coin shows its face, and counts. -/
+unseal COIN.res COIN.handler in
+/-- Asked from a known state, the coin shows its face, and counts. Generated definitions are
+irreducible: looking inside one is said, `unseal`. -/
 example (b : Bool) (k : Fin 3) :
     kernel (COIN.res.step (.inl .Look)) ((), (b, (k, ()))) =
       PMF.pure (b, (b, ((if k = 2 then 2 else k + 1), ()))) := by
@@ -73,6 +76,7 @@ example (b : Bool) (k : Fin 3) :
   simp [COIN.handler, PMF.pure_bind]
   rfl
 
+unseal WIRE.res WIRE.handler in
 /-- Bob takes the first item of a nonempty inbox. -/
 example (w : List Nat) (x : Nat) (xs : List Nat) :
     kernel ((WIRE.res Nat).step (.inl (.inr .Take))) ((), (w, ((x :: xs), ()))) =

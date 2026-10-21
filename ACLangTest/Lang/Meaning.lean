@@ -2,15 +2,15 @@
 # What the commands mean
 
 For one instance of each command form, the term it elaborates to, checked against the ac-core term
-it should be: `means a b rfl` says `a` is `b` by definition. A hole in `b` is a part the test does not
-pin down — a relay, which only moves ports, or a blocking converter or simulator the declaration
-writes itself.
+it should be: `means a b rfl` says `a` is `b` by definition, the generated definition unsealed. A
+hole in `b` is a part the test does not pin down — a relay, which only moves ports, or a blocking
+converter or simulator the declaration writes itself.
 -/
 import ACLangTest.Lang.Corrupt
 import ACLangTest.Lang.Pipeline
 import ACLangTest.Lang.Resource
 
-open ACLang
+open ACLang ACLangTest.Resource
 
 noncomputable section
 
@@ -21,25 +21,26 @@ theorem means {α : Sort _} (a b : α) (_ : a = b) : True := trivial
 
 variable (M : Type) (n : ℕ)
 
-open ACLangTest.Resource in
+unseal COIN in
 /-- A resource is its handler run from its preparation, its faces side by side as the core's sum;
 `resource N := M with …` is `M`, a rule replaced. -/
 example : True := means COIN (COIN.res.toConv.comp (AC.Converter.relay (CIface.sumRelabel COIN.H COIN.E))) rfl
-open ACLangTest.Resource in
-example : True := means COIN.res (CIface.Handler.res COIN.init COIN.handler) rfl
-open ACLangTest.Resource in
-example : True := means (SILENT.res Nat).State (WIRE.res Nat).State rfl
+unseal COIN.res in example : True := means COIN.res (CIface.Handler.res COIN.init COIN.handler) rfl
+unseal SILENT.res WIRE.res in example : True := means (SILENT.res Nat).State (WIRE.res Nat).State rfl
 
+unseal relay.alice in
 /-- A party is its handler run from its preparation; a protocol, its parties side by side between
 relays. -/
 example : True := means (relay.alice M) (CIface.Handler.conv relay.alice.init (relay.alice.handler M)) rfl
-example : True := means (relay M) ((AC.Converter.relay _).comp
+unseal relay in example : True := means (relay M) ((AC.Converter.relay _).comp
   (((relay.alice M).par (relay.bob M)).comp (AC.Converter.relay _))) rfl
 
+unseal RELAYED in
 /-- A system is its protocol run on what it assumes, the adversary's ports passed through. -/
 example : True := means (RELAYED M)
   ((WIRE M).comp (((relay M).parL (WIRE.E M).iface).comp (AC.Converter.relay _))) rfl
 
+unseal eps in
 /-- An assumption is the distance between its two resources. -/
 example (D : AC.Distinguisher ((BOX.H M).iface ⊕ᵢ (BOX.E M).iface)) : True := means (eps M D) (AC.dist D (BOX M) (BOX M)) rfl
 
@@ -74,6 +75,14 @@ example : True := means (twice_secure.statement M)
 example : True := means (many_secure.statement M n)
   (AC.ConstructsAgainst Set.univ Set.univ (AC.Converter.powS (WIRE M) n)
     (((relay M).pow n).comp ((pass M).pow n)) (AC.Converter.powS (BOX M) n) _ _ _ _ _) rfl
+
+-- Generated definitions are sealed; faces, and the worlds claims compose by, are not.
+run_cmd do
+  let env ← Lean.getEnv
+  let st (n : Lean.Name) := Lean.getReducibilityStatusCore env n
+  unless [``relay, ``relay.alice.handler, ``WIRE, ``WIRE.res, ``relayC.corruptible].all (st · == .irreducible)
+      && [``WIRE.H, ``relayC_adaptive.real].all (st · == .reducible) do
+    Lean.logError "generated definitions are not sealed as they should be"
 
 end ACLangTest.Protocol
 

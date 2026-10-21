@@ -101,6 +101,7 @@ protocol relayK where
 
 example := relayK.corruptible M
 
+unseal relayK.alice.corrupted.handler relayK.alice.adv.handler in
 /-- Once Alice is corrupted, stealing gets her key. -/
 example (hist) : ACLang.CIface.Handler.custom (Adv := relayK.alice.E) (fun _ => 0) 1
     (relayK.alice.handler M) (relayK.alice.corrupted.handler M) (relayK.alice.adv.handler M)

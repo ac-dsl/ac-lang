@@ -40,7 +40,7 @@ structure Watched where
   /-- The programmed reading of its watched faces, if one is actively corrupted, from `π.takeover`:
   the programs, the system, and the statement and proof that its layer is the default one with
   `π.takeover` on top. -/
-  programmed : Option (Term → CommandElabM (Term × Term × Term × TSyntax `tactic)) := none
+  programmed : Option (Name → CommandElabM (Term × Term × Term × TSyntax `tactic)) := none
 deriving Inhabited
 
 /-- The resource `n : t`, watched at the parties `modeOf` makes corruptible (`true`: actively). -/
@@ -103,8 +103,8 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
   let κ ← `(AC.Converter.comp (AC.Converter.relay $split) (AC.Converter.comp $par (AC.Converter.relay
       $(← relabelOf (← `(_)) (← `(($H ⊕ᵢ $Wc) ⊕ᵢ $L)) (← regroup faces.size cIdx x) x))))
   -- the programmed reading: the active faces programmed, the programs beside the watched faces
-  let programmed := if !tps.any (·.active == some true) then none else some fun takeover => do
-    let M ← model
+  let programmed := if !tps.any (·.active == some true) then none else some fun tk => do
+    let (M, takeover) := (← model, ← refTo tk)
     let Pr ← programsOf M tps
     let parP ← parI κPs
     let PP ← nestR (← tps.mapM fun p => match p.active with
@@ -118,7 +118,8 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
     let world' ← `(AC.Converter.comp (AC.Converter.realWorld $world $κP)
       (AC.Converter.parR _ (AC.Converter.relay (AC.Relabel.assoc $Pr $L $E))))
     let pf ← layerProof M tps (← `(ACLang.engineP_equiv _ _ _ _ _ _)) L x
-    return (Pr, world', ← `($κP ≈ AC.Converter.comp $κ (AC.Converter.act $takeover $L)), pf)
+    return (Pr, world', ← `($κP ≈ AC.Converter.comp $κ (AC.Converter.act $takeover $L)),
+      ← `(tactic| (unfold $(mkIdent (`_root_ ++ tk)):ident; $pf)))
   return {
     world := ← `(AC.Converter.realWorld $world $κ)
     programmed
@@ -255,11 +256,11 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   let Xarg : Array Term := if uc then #[] else #[Xi]
   emit (← `(command|
     /-- The ideal world: the target, its faces at the corruptible parties watched. -/
-    noncomputable def $(mkIdent (N ++ `ideal)) $Xb* :
+    @[reducible] noncomputable def $(mkIdent (N ++ `ideal)) $Xb* :
         AC.Converter (C := $(← model)) AC.Interface.empty ($HF ⊕ᵢ $EF) := $((ov.map (·.1)).getD wT.world)))
   emit (← `(command|
     /-- The real world: the corruptible protocol, on the assumed resources watched. -/
-    noncomputable def $(mkIdent (N ++ `real)) $Xb* :
+    @[reducible] noncomputable def $(mkIdent (N ++ `real)) $Xb* :
         AC.Converter (C := $(← model)) AC.Interface.empty ($HF ⊕ᵢ $ER) :=
       AC.Converter.realWorld $(wR.world) $(← refTo (protoC ++ `corruptible))))
   -- the simulator
@@ -328,7 +329,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   -- the programmed reading: secure as soon as the claim is
   if let (.adaptive _, some prog, none) := (kind, wT.programmed, ov) then
     let takeover ← refTo (protoC ++ `takeover)
-    let (Pr, idealP, stmtI, pfI) ← prog takeover
+    let (Pr, idealP, stmtI, pfI) ← prog (protoC ++ `takeover)
     let M ← model
     emit (← `(command|
       /-- The ideal world, read programmed: the simulator programs the answers of an actively

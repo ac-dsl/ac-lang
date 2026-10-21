@@ -45,6 +45,7 @@ resource QBOX where
     q := r
     reply E.Saw b
 
+unseal QBOX.res in
 /-- Eve's peek measures what is held, and prepares it afresh; the count is untouched. -/
 example (k : ℕ) (b : Bool) :
     kernel (QBOX.res.step (.inr .Peek)) (((), ()), (k, (b, ()))) = PMF.pure ((b, ()), (k, (true, ()))) := by
