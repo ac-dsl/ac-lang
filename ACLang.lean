@@ -61,8 +61,8 @@ import ACLang.Target.Compose
 import ACLang.Target.Simulate.Basic
 import ACLang.Quantum.Hybrid
 import ACLang.Adaptive.Transparent
-import ACLang.Adaptive.Corrupt
+import ACLang.Adaptive.Corrupt.Basic
 import ACLang.Adaptive.Regroup.Basic
-import ACLang.Adaptive.Takeover
+import ACLang.Adaptive.Takeover.Basic
 import ACLang.Adaptive.Compose
 import ACLang.Commands

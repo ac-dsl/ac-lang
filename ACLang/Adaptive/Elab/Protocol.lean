@@ -7,7 +7,8 @@ proof that it passes corruptions on; and, for an actively corruptible party, the
 and `π.takeover` (`ACLang.Adaptive.Takeover`).
 -/
 import ACLang.Elab.Protocol
-import ACLang.Adaptive.Takeover
+import ACLang.Adaptive.Takeover.Basic
+import ACLang.Adaptive.Corrupt.Basic
 import ACLang.Adaptive.Compose
 
 namespace ACLang.Elab
@@ -180,7 +181,7 @@ def genTakeover (N : Name) (M : Term) (ps : Array TParty) (HT Wc : Term) (ℓ : 
   let P ← programsOf M ps
   let corr (f : Term) := `(ACLang.CIface.sum $f ACLang.CIface.corruption)
   let Ks ← ps.mapM fun p => match p.active with
-    | some true => `(ACLang.CIface.Handler.conv ACLang.takeoverInit (ACLang.takeover ACLang.Mode.active $(p.dflt)))
+    | some true => `(ACLang.CIface.Handler.conv ACLang.takeoverInit (ACLang.takeover true $(p.dflt)))
     | some false => do `(AC.Converter.id ($(← corr p.face)).iface)
     | none => `(AC.Converter.id ($(p.face)).iface)
   let dom ← nestR (← ps.mapM fun p => if p.active.isSome then do `(($(← corr p.face)).iface)
@@ -256,7 +257,7 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
           would copy it"
       let isActive := isActive ci
       let custom := if ci.isOfKind ``AcSpec.corruptCustom then some ci else none
-      let m ← if isActive then `(ACLang.Mode.active) else `(ACLang.Mode.passive)
+      let m ← if isActive then `(true) else `(false)
       corrupt := corrupt.push (ip, p)
       let dflt ← dfltFor (← outer.iface) (← outer.leaves)
       let n := Syntax.mkNumLit (toString parts.size)
@@ -265,7 +266,7 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
           emit (← `(command|
             /-- The party's engine, corruptible: it passes corruption on to the resources below it. -/
             noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
-              ACLang.CIface.Handler.conv (ACLang.corruptInit $(← refTo (ns ++ N ++ cn ++ `init)))
+              ACLang.CIface.Handler.conv (ACLang.engineInit $(← refTo (ns ++ N ++ cn ++ `init)))
                 (ACLang.CIface.Handler.corruptible $m $dflt $n $(← refTo (ns ++ N ++ cn ++ `handler)))))
           `(ACLang.CIface.Handler.leakOf $(← refTo (ns ++ N ++ cn ++ `handler)))
         | some block => do
@@ -292,7 +293,7 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
             /-- The party's engine, corrupted in its own way: it passes corruption on to the
             resources below it. -/
             noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
-              ACLang.CIface.Handler.conv (ACLang.customInit $(← refTo (ns ++ N ++ cn ++ `init)))
+              ACLang.CIface.Handler.conv (ACLang.engineInit $(← refTo (ns ++ N ++ cn ++ `init)))
                 (ACLang.CIface.Handler.custom $dA $n $(← refTo (ns ++ N ++ cn ++ `handler))
                   $(← refTo (ns ++ N ++ cn ++ `corrupted ++ `handler))
                   $(← refTo (ns ++ N ++ cn ++ `adv ++ `handler)))))
@@ -305,7 +306,7 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
         emit (← `(command|
           /-- The party's engine, programmed: once actively corrupted, its answers are programmed. -/
           noncomputable def $(mkIdent (N ++ cn ++ `programmed)) :=
-            ACLang.CIface.Handler.conv (ACLang.programmedInit $(← refTo (ns ++ N ++ cn ++ `init)))
+            ACLang.CIface.Handler.conv (ACLang.engineInitP $(← refTo (ns ++ N ++ cn ++ `init)))
               (ACLang.CIface.Handler.programmed $m $dflt $n $(← refTo (ns ++ N ++ cn ++ `handler)))))
         αps := αps.push (← refTo (ns ++ N ++ cn ++ `programmed))
         outsP := outsP.push (← `((ACLang.CIface.sum (ACLang.CIface.sum (ACLang.CIface.sum
@@ -440,7 +441,7 @@ def genCorruptible (d : ProtocolData) : CommandElabM Unit := do
         AC.Converter (C := $M) $HRc (($HT ⊕ᵢ $Wc) ⊕ᵢ ($Pr ⊕ᵢ $A)) :=
       AC.Converter.comp (AC.Converter.relay $ρinC) (AC.Converter.comp $parP (AC.Converter.relay
         $(← relabelOf PP (← `(($HT ⊕ᵢ $Wc) ⊕ᵢ ($Pr ⊕ᵢ $A))) (← regroupP tps x) x)))))
-  let pf ← layerProof M tps (← `(ACLang.programmed_equiv _ _ _ _ _)) A x
+  let pf ← layerProof M tps (← `(ACLang.engineP_equiv _ _ _ _ _ _)) A x
   emit (← `(command|
     /-- **The programmed reading of the protocol is the default one, with the takeover on top.** -/
     theorem $(mkIdent (N ++ `programmed_equiv)) :

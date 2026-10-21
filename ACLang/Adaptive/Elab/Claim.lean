@@ -85,13 +85,13 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
     let corrQ : Question := { tag := `Corrupt, payload := none, reply := `Corrupted, answer := none, ref := .missing }
     corrupt := corrupt.push (f.name,
       .raw #[Leaf.mk [`Corrupt] corrQ (← `(())) false] (← `(ACLang.CIface.corruption (C := $M))))
-    let mode ← if active then `(ACLang.Mode.active) else `(ACLang.Mode.passive)
+    let mode ← if active then `(true) else `(false)
     let seen ← if uc then `(false) else
       `(@decide ($(Syntax.mkStrLit f.name.toString) ∉ $(mkIdent `X)) (Classical.dec _))
     let dflt ← dfltFor TP tLeaves
-    κs := κs.push (← `(ACLang.CIface.Handler.conv (pure (false, [], ()))
+    κs := κs.push (← `(ACLang.CIface.Handler.conv (ACLang.engineInit (pure ()))
       (ACLang.CIface.watched $TP $mode $dflt $seen)))
-    κPs := κPs.push (← if active then `(ACLang.CIface.Handler.conv (pure (false, [], none, ()))
+    κPs := κPs.push (← if active then `(ACLang.CIface.Handler.conv (ACLang.engineInitP (pure ()))
         (ACLang.CIface.watchedProgrammed $TP $mode $dflt $seen)) else pure κs.back!)
     let label := Syntax.mkStrLit f.name.toString
     tps := tps.push { face := TP, active := some active, dflt, adv := watchI, label }
@@ -122,7 +122,7 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
         $(← relabelOf PP (← `(($H ⊕ᵢ $Wc) ⊕ᵢ ($Pr ⊕ᵢ $L))) (← regroupP tps x) x))))
     let world' ← `(AC.Converter.comp (AC.Converter.realWorld $world $κP)
       (AC.Converter.parR _ (AC.Converter.relay (AC.Relabel.assoc $Pr $L $E))))
-    let pf ← layerProof M tps (← `(ACLang.watchedProgrammed_equiv _ _ _)) L x
+    let pf ← layerProof M tps (← `(ACLang.engineP_equiv _ _ _ _ _ _)) L x
     return (Pr, world', ← `($κP ≈ AC.Converter.comp $κ (AC.Converter.act $takeover $L)), pf)
   return {
     world := ← `(AC.Converter.realWorld $world $κ)

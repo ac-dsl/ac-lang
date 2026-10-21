@@ -102,9 +102,9 @@ protocol relayK where
 example := relayK.corruptible M
 
 /-- Once Alice is corrupted, stealing gets her key. -/
-example (s : PUnit) : ACLang.CIface.Handler.custom (Adv := relayK.alice.E) (fun _ => 0) 1 (relayK.alice.handler M)
-    (relayK.alice.corrupted.handler M) (relayK.alice.adv.handler M) (.inr .Steal) () ((7, ()), true, s) =
-      pure (7, ((7, ()), true, s)) := rfl
+example (hist) : ACLang.CIface.Handler.custom (Adv := relayK.alice.E) (fun _ => 0) 1
+    (relayK.alice.handler M) (relayK.alice.corrupted.handler M) (relayK.alice.adv.handler M)
+      (.inr .Steal) () ((7, ()), true, hist, ()) = pure (7, ((7, ()), true, hist, ())) := rfl
 
 /-- error: `ACLangTest.Protocol.relayK.alice` is corrupted in its own way, so what the ideal world reveals is not derived: write it, `ideal for X := …` -/
 #guard_msgs (error) in

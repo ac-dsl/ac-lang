@@ -43,6 +43,12 @@ theorem AsksOnly.bind {c : Eff I α} {f : α → Eff I β} (hc : c.AsksOnly ok)
   | draw X k ih => exact fun x => ih x (hc x)
   | ask i q k ih => exact ⟨hc.1, fun a => ih a (hc.2 a)⟩
 
+theorem AsksOnly.mono {ok ok' : I.Port → Prop} (h : ∀ i, ok i → ok' i) :
+    (c : Eff I α) → c.AsksOnly ok → c.AsksOnly ok'
+  | .pure _, _ => trivial
+  | @Eff.draw _ _ _ _ _ _ _ _ _ _ _ _ k, hc => fun x => AsksOnly.mono h (k x) (hc x)
+  | .ask _ _ k, hc => ⟨h _ hc.1, fun a => AsksOnly.mono h (k a) (hc.2 a)⟩
+
 /-- Code asking only on the left asks only what is allowed there. -/
 theorem asksOnly_left {J : CIface C} {ok : (I.sum J).Port → Prop} (h : ∀ i, ok (.inl i)) :
     (c : Eff I α) → (c.left (J := J)).AsksOnly ok
