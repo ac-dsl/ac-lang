@@ -36,9 +36,11 @@ where
       n <- box.Count
       reply out.box.Seen n
 
+-- #region pipelines
 protocol twice := relay_secure ; pass_secure
 
 claim twice_secure : [ wire : WIRE M ] -[ twice ]-> box : BOX M
+-- #endregion
 
 /-- The composite is proved from its steps. -/
 example (h₁ : relay_secure.statement M) (h₂ : pass_secure.statement M) :
@@ -55,10 +57,12 @@ claim both_secure : [ w₁ : WIRE M, w₂ : WIRE M ] -[ both ]-> [ b₁ : BOX M,
 
 variable (n : ℕ)
 
+-- #region power
 -- The relay, `n` times side by side, then each box passed through.
 protocol many := relay_secure ^ n ; pass_secure ^ n
 
 claim many_secure : [ wires : [ wire : WIRE M ] ^ n ] -[ many ]-> boxes : [ box : BOX M ] ^ n
+-- #endregion
 
 example (h₁ : relay_secure.statement M) (h₂ : pass_secure.statement M) :
     many_secure.statement M n :=

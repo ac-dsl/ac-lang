@@ -124,6 +124,7 @@ info: claim twice_secure    open · composite
 #guard_msgs in
 claim twice_secure : [ bell : BELL ] -[ twice ]-> bell : BELL
 
+-- #region panel
 assumption same_bell : eps := BELL ~[eps] BELL
 
 set_option acspec.showPanels true in
@@ -151,6 +152,7 @@ where
     on out.E.Count =>
       n <- game.E.Count
       reply out.E.Rang n
+-- #endregion
 
 protocol ringC where
   assumes bell : BELL

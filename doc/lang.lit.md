@@ -1,0 +1,423 @@
+# A language for Abstract Cryptography
+
+*A literate account of `ac-lang`.*
+
+`ac-lang` is the language of the AC DSL: what a cryptographer writes — resources, protocols,
+simulators, claims — and the statements of `ac-core` it elaborates to. A specification is a Lean
+file; each declaration of the language is a command, elaborated into ordinary Lean definitions and,
+where the language can prove something itself, theorems. Nothing is assumed beyond what Lean
+checks: a claim is a `Prop`, proved or not like any other.
+
+Every definition below is **spliced verbatim from the Lean sources**, and every example is
+**quoted from a test file that Lean compiles** (`ACLangTest`), by ac-core's `scripts/literate.py`.
+A renamed declaration or a moved example breaks the generator, and `--check` fails when this file
+is stale. The categorical model — systems, `≈`, constructions, adaptive corruption — is `ac-core`'s,
+documented in its own `doc/core.md`; this document refers to its definitions by name.
+
+**Plan.**
+
+| § | Content |
+|---|---|
+| 1 | A specification, and the model it is written in |
+| 2 | Resources: machines with ports |
+| 3 | Bodies: statements, guards, draws, algorithms |
+| 4 | Protocols, blocking converters, systems |
+| 5 | Assumptions and claims |
+| 6 | Pipelines: claims proved by construction |
+| 7 | Quantum data |
+| 8 | Adaptive corruption |
+| 9 | Proving things about a specification |
+| 10 | The editor: panels, statuses, `#generated`, the printer |
+| 11 | Every static check |
+
+---
+
+## §1 A specification, and its model
+
+A specification says `open AcSpec` — the language's words are scoped there, and nothing leaks into
+ordinary Lean — and names its **model** with `model M`: the symmetric monoidal category its systems
+compute in. `M` may be a constant (the classical model of `ac-classical`, the quantum one of
+`ac-quantum`) or a variable, for a specification written once for every model.
+
+A model says once which Lean types it can hold, and how it draws uniformly:
+
+{{decl ACLang.Classical}}
+
+{{decl ACLang.CanHold}}
+
+The classical model holds every type, a quantum one only finite types. Generated code records only
+the proposition `CanHold M τ`, so every register a specification uses is the model's own. When a
+specification holds a type the model cannot hold, elaboration fails on `CanHold M τ`. **The model's
+instances are read off the declaration**: every type a declaration holds that mentions one of its
+parameters becomes an instance argument (`CanHold M τ`), as does `Fintype`/`Nonempty` for a
+parameter drawn uniformly and `DecidableEq` for one used as a table key.
+
+The commands:
+
+| command | declares |
+|---|---|
+| `resource N where …` | a machine: interfaces, state, rules |
+| `resource N := M with …` | `M`, with some rules replaced |
+| `resource N := π on [ … ]` | a system: the protocol `π` run on what it assumes |
+| `scheme S where …` | a primitive's types and algorithms |
+| `protocol π where …` | what `π` assumes and builds, and one converter per party |
+| `protocol p := pipeline` | a protocol assembled from claims |
+| `blocking b for E of R := …` | what stands in for `R`'s adversary when nobody attacks |
+| `assumption a : eps := X ~[eps] Y` | the error between two resources |
+| `claim c : R -[ π, e ]-> T against … where …` | `π` builds `T` from `R` |
+
+**Few words are reserved.** A command's head is a keyword only at the start of a command, the words
+that begin an item or a statement only there, and the words inside a declaration (`via`, `of`,
+`skip`, …) only where they stand.
+
+---
+
+## §2 Resources
+
+A resource is a machine with ports: an honest face per party, `A`, `B`, …, and the adversary's
+face `E`. Each face lists its questions, `Tag payload => Reply answer`. The state is a list of
+fields, each given or drawn; a rule answers one question.
+
+{{example ACLangTest/Lang/Protocol.lean#wire}}
+
+A rule's body ends with `reply`, with its own question's answer. Rules for one question are tried
+in order: `requires g` guards a rule, and a question whose answer carries data must have a last rule
+with no guard, answering in every state (**S13**); a question with a bare answer that no rule
+matches is answered with it. `rule r (i in {A, B}):` declares one rule per face. Comment lines that
+open a resource's body are its **desiderata**: what a reader approves, shown first on its panel
+(§10).
+
+`resource N where …` generates:
+
+| generated | is |
+|---|---|
+| `N.F.Tag` | the questions of face `F`, as an inductive |
+| `N.F : CIface M` | face `F`: at each question, the types of its payload and its answer |
+| `N.H`, `N.O` | the honest faces side by side; all faces, `E` last |
+| `N.init`, `N.handler` | the state's preparation and the rules, as classical code |
+| `N.res` | the resource, `CIface.Handler.res N.init N.handler` |
+| `N` | the system of the core it is: `Converter ∅ (N.H.iface ⊕ᵢ N.E.iface)` |
+
+**Classical faces.** A face whose questions and answers are classical is a classical interface:
+
+{{decl ACLang.CIface}}
+
+{{decl ACLang.CIface.iface}}
+
+**Classical code.** A body is generated as a Lean function into `Eff`, the free monad on two
+effects — draw uniformly, ask a question at a port — and compiled into the core once, by
+`Eff.toProg`. That is what keeps proofs cheap: every fact about the compilation is proved once, by
+induction on `Eff`, instead of in every proof by unfolding generated morphisms.
+
+{{decl ACLang.Eff}}
+
+{{decl ACLang.CIface.Handler}}
+
+{{decl ACLang.CIface.Handler.res}}
+
+{{decl ACLang.CIface.Handler.conv}}
+
+A drawn field, `state face : Bool <-$ uniform Bool`, is drawn when the resource is prepared:
+
+{{example ACLangTest/Lang/Resource.lean#coin}}
+
+`resource N := M with …` is `M`'s declaration, its named rules replaced:
+
+{{example ACLangTest/Lang/Resource.lean#with}}
+
+---
+
+## §3 Bodies
+
+| statement | does |
+|---|---|
+| `reply F.R e` | answers, and ends the body |
+| `let p := e`, `x := e` | binds `p`; assigns the field `x` |
+| `x <-$ uniform T`, `x <-$ d` | draws uniformly from `T`, or runs the randomised algorithm `d` |
+| `x <- c.Q a`, `c.Q a` | asks the question `Q` inside (converters only) |
+| `x <- alg a`, `x <- alg a using t` | runs an algorithm, its hash answered from the table `t` or by the component `t` |
+| `when c : …`, `for x in xs : …` | `if`, `for` |
+| `drop q` | discards quantum data (§7) |
+
+Expressions are Lean terms, with a few words added so that they read as prose:
+
+| words | mean |
+|---|---|
+| `xs push x`, `xs length`, `xs at i`, `xs index x`, `xs drop k` | list operations (`at` is `none` past the end) |
+| `k in m`, `k not in m` | membership, in a list or a table |
+| `x is none`, `is some`, `is empty`, `is nonempty` | conditions on options and lists |
+| `a and b`, `a or b`, `not a` | conditions combined, `Bool` or decidable `Prop` alike |
+| `x value`, `xs head`, `xs tail` | the payload a guard has established (**S9**) |
+| `Map K V`, `empty` | a table, and the empty one |
+
+**S9 holds by construction.** `x value`, `xs head`, `xs tail` and `m[k]` are read only below a
+guard that establishes them — `when x is none: … reply …`, `when xs is empty: … reply …`, and the
+lazy-sampling idioms `when x is none: x <-$ d` and `when k not in m: m[k] <-$ d` — and the body
+below the guard is generated with the read substituted. A read no guard establishes is an error at
+the specification.
+
+**Schemes.** `scheme S where …` declares a primitive's types and algorithms, each a Lean function;
+an algorithm that flips coins returns classical code that asks nothing, one that also asks a hash
+returns code asking the one port of `CIface.oracle D R`. A handler runs it with its hash answered
+from a table it keeps, or by a component below:
+
+{{example ACLangTest/Lang/Scheme.lean#scheme}}
+
+{{decl ACLang.Eff.lazy}}
+
+{{decl ACLang.Eff.route}}
+
+---
+
+## §4 Protocols, blocking converters, systems
+
+`protocol π where …` says what `π` assumes and builds, and gives one converter per party of what it
+builds: from the faces at that party of what it assumes, to the party's face of what it builds — a
+local protocol. A handler `on out.Q => …` answers a question at the outside; a call `x <- c.Q a`
+asks one at the inside. Both name a question by any of the names on the way to it (`out.wire.Read`,
+`reg.KeyPair`), the converter's own party settling what is left ambiguous.
+
+{{example ACLangTest/Lang/Protocol.lean#relay}}
+
+`π` is the parties' converters side by side, the assumed resources' ports regrouped by party:
+`relay ρin ; (π.alice ‖ π.bob ‖ …) ; relay ρout`. Relays only move ports: every regrouping is laid
+out twice — the parts of one nesting and of the other — and the relabelling between the two is
+derived, its port equations proved by one tactic, `ports_rfl`.
+
+**Blocking converters.** What stands in for a resource's adversary when nobody attacks is the
+resource's business, and so it is declared, not built in: a converter from the resource's face `E`
+to a benign outside `out`, or `skip` when nobody attacking means nobody asks anything. Every claim
+that assumes or builds the resource uses it.
+
+{{example ACLangTest/Lang/Protocol.lean#blocking}}
+
+**Systems.** `resource N := π on [ … ]` is the protocol run on what it assumes: a resource in its
+own right, with the faces of what `π` builds and its components' adversarial faces. It is assumed,
+compared and blocked like any resource.
+
+{{example ACLangTest/Lang/Protocol.lean#system}}
+
+---
+
+## §5 Assumptions and claims
+
+`assumption a : eps := X ~[eps] Y` defines `eps D` as the distance between `X` and `Y` seen by the
+distinguisher `D`. `claim c : R -[ π, e ]-> T where …` defines `c.statement : Prop`, the core's
+construction statement (`AC.Constructs`):
+
+| part | is |
+|---|---|
+| the real world | the assumed resources, paired as the core pairs them (`AC.Converter.pair`) |
+| the protocol | `π` |
+| the ideal world | `T` |
+| the simulator | declared in the `where` block, `simulator sim := …` (or `:= skip`), from `T`'s adversarial face to `R`'s |
+| blocking | the components' blocking converters side by side, then an adapter to `T`'s benign outside; and `T`'s |
+| errors | `0`, `(e)`, or `eps via ρ` — the assumption's error at the distinguisher with the reduction `ρ` absorbed |
+
+{{example ACLangTest/Lang/Protocol.lean#claim}}
+
+A reduction is declared in the `where` block too, from the game's faces to the claim's outside:
+
+{{example ACLangTest/Lang/Protocol.lean#eps}}
+
+A claim's error after `available within` is its availability error, the one against a benign
+outside. A simulator may run resources of its own (`simulator sim uses [ … ] := …`).
+
+**What the commands mean.** For each form there is a test stating the generated term and checking
+it against the hand-written ac-core term it should be, `means a b rfl`:
+
+{{example ACLangTest/Lang/Meaning.lean#meaning}}
+
+---
+
+## §6 Pipelines
+
+A pipeline assembles a protocol from claims, and a claim over it is **proved by construction**: the
+steps fold into one term of the core's composition theorems, and that term is the claim's proof.
+`claim c : R -[ p ]-> T` defines `c.statement`, the composite protocol, the derived simulator and
+the derived errors (each step's at an absorbed distinguisher), and `c.proof`, from the steps'
+claims:
+
+| pipeline | proof term |
+|---|---|
+| `s` | the hypothesis `s.statement` |
+| `a ; b` | `seq`, `a` retargeted by `b`'s adapter (`ConstructsAgainst.retarget`) |
+| `s on [x, …]` | `frame`: the rest of the bundle carried alongside |
+| `a ‖ b` | `par` |
+| `p with a := b` | `p`, its component `a` named `b` |
+| `s ^ n` | `pow`: `n` copies side by side (plain claims) |
+
+{{example ACLangTest/Lang/Pipeline.lean#pipelines}}
+
+{{example ACLangTest/Lang/Pipeline.lean#power}}
+
+**Joints (S10).** At `a ; b`, what `a` builds is what `b` assumes: the same resources, grouped
+alike; names only address components. Composites put their blocking converters in shapes equal to,
+but not the same as, the next joint's; `congr_block` restates them, and `sysq` proves the equation.
+
+{{stmt ACLang.ConstructsAgainst.retarget}}
+
+{{stmt AC.ConstructsAgainst.pow}}
+
+---
+
+## §7 Quantum data
+
+A declaration may hold data the model cannot copy — an object of the model, in a field or as part of
+a question or an answer. Its faces are then **hybrid**, and its bodies are programs of the core,
+not classical code:
+
+{{decl ACLang.QIface}}
+
+Two kinds of data are kept apart. **Classical data is Lean**: the state's classical fields are read
+on entry and written back at `reply`, a classical answer or measurement outcome is looked at as it
+arrives (`caseAt`), and `let`, `when`, `for` are Lean's own. **Quantum data is in a context**, a list
+of objects; the elaborator tracks which quantum values the program holds, in order, and writes
+every rearrangement. A quantum value is used once: an operation consumes its inputs, a reply what it
+answers with, nothing is discarded unless the specification says `drop`, and no classical
+expression reads quantum data.
+
+**Operations are Lean terms.** `x <- op a q` applies the morphism `op a` to the quantum values `q`
+among the arguments, in order; it is a measurement exactly when the morphism lands in a register,
+and a preparation when it takes no quantum value.
+
+{{example ACLangTest/Lang/Quantum.lean#qbox}}
+
+{{decl ACLang.ctx}}
+
+{{decl ACLang.caseAt}}
+
+---
+
+## §8 Adaptive corruption
+
+Corruption follows Hirt–Liu-Zhang–Maurer (TCC 2021, §3): corruption is an input at a **corruption
+port** on a party's honest side, after which the party "makes accessible the entire local state" to
+the adversary (passive) and, if active, the adversary "can in addition take over the inside and
+outside interfaces". The core leaves this to the protocol (`AC.Converter.realWorld`); the language
+writes it once, for every party.
+
+**Parties.** A converter says how it is corrupted: `corrupted: passive`, `corrupted: active`, or a
+block of its own — an adversary face `E` with handlers, and overrides of the party's own handlers
+once it is corrupted.
+
+{{example ACLangTest/Lang/Protocol.lean#corruptible}}
+
+Every corruptible party is an instance of one **engine**: the party's answers, whether it is
+corrupted, and a record of what it was asked and answered.
+
+{{decl ACLang.engine}}
+
+{{decl ACLang.CIface.Handler.corruptible}}
+
+{{decl ACLang.CIface.Handler.custom}}
+
+A protocol with corruptible parties is also generated **corruptible** (`π.corruptible`): each
+party's engine, the corruption of a party passed on to the resources below it, with the proof that
+it passes corruptions on and nothing else (`π.transparent`, from the classical code of its handlers):
+
+{{stmt ACLang.CIface.Handler.conv_transparent}}
+
+**Claims.** `claim c : … against adaptive Z where …` states `AC.AdvConstructs`: one construction per
+honest set `X`, for the adversary structure `Z` closed downwards (`static Z` and `uc Z` are the
+other models). Every resource is **watched** at the corruptible parties — what the protocol
+assumes, in the real world, as what it builds, in the ideal world — so that one claim's ideal world
+is the next one's assumption and claims compose as they are (HLM Lemma 3). At a party `p`, the
+simulator for `X` sees what was asked there when `p` is outside `X` or corrupted, and once `p` is
+actively corrupted it may ask `p`'s questions in `p`'s name.
+
+{{example ACLangTest/Lang/Corrupt.lean#adaptive}}
+
+{{decl ACLang.CIface.watched}}
+
+Where the derived ideal world will not do, it is written out, `ideal for X := R`: `R`'s honest faces
+are the target's, with `Corrupt => Corrupted` at each corruptible party, and its adversarial face is
+the simulator's. A party corrupted in its own way requires it.
+
+{{example ACLangTest/Lang/Corrupt.lean#written}}
+
+{{example ACLangTest/Lang/Corrupt.lean#custom}}
+
+**Active corruption, justified.** In call-return the distinguisher is environment and adversary at
+once, and a resource cannot call it back. So an actively corrupted party's questions are answered
+with `default`, and the distinguisher, which asked, already knows them. The **programmed reading**
+lets the adversary choose those answers itself, after looking around the whole system; it is
+equivalent to the default one followed by a converter `κ` on the party's ports:
+
+{{stmt ACLang.engineP_equiv}}
+
+The parties' `κ`s pull out of a protocol as one converter `π.takeover`, the same on both sides of a
+claim, which passes corruptions on. So every adaptive claim comes with `c.programmed`: it holds in
+the programmed reading as soon as it holds.
+
+{{stmt ACLang.AdvConstructs.takeover}}
+
+---
+
+## §9 Proving things about a specification
+
+**Generated definitions are sealed.** Once its command is done, every definition a command
+generated is irreducible: a proof unfolds one only on purpose (`rw [N]`, `unfold N`), never by
+accident down to morphisms, and a failed unification fails fast. What is a type stays as it is —
+faces are reducible and a statement is a `Prop` — and so do a claim's real and ideal worlds, for
+claims compose term for term. To look inside a generated definition, say so, `unseal N in`.
+
+**Classical reasoning happens in Lean.** A classical converter is equivalent to a stack of two when
+a map of states makes running the one and running the stack agree — an equation between Lean code,
+which `simp` often checks case by case:
+
+{{decl ACLang.Simulation}}
+
+{{stmt ACLang.Simulation.equiv}}
+
+Lemmas the language does not need for itself are in `ac-helpers`; what classical code means in a
+given model is the model's package's business (`ac-classical`: in the classical model a handler's
+step is the `PMF` computation its code describes).
+
+---
+
+## §10 The editor
+
+Every declaration gets a **panel** in Lean's infoview, attached to its source: put the cursor on it,
+and the panel shows what the declaration amounts to — a resource's desiderata, ports and state; a
+claim's arrow, status, errors and simulator — with the Lean the elaborator generated for it folded
+beneath. `#generated c` prints that Lean; `set_option acspec.showPanels true` logs a panel's text,
+for tests and for editors without the infoview.
+
+{{example ACLangTest/Lang/Editor.lean#panel}}
+
+**Statuses are read off the environment, never declared.** A claim is *proved by* `T` when `T` is a
+theorem concluding its statement; `T`'s hypotheses are what it *needs*; `sorryAx` among its axioms
+makes the status *sorry*. A pipeline claim with no proof of its own is *proved* once each of its
+steps is. A panel sees what precedes it: a claim proved downstream of its specification is *open*
+where it is declared.
+
+**The printer.** A claim's derived parts are terms of the core; the panel prints them in the
+language's notation:
+
+| core | printed |
+|---|---|
+| `Converter.comp α β` | `α ; β` — `β` stacked on `α` |
+| `Converter.comp α D`, `D` a distinguisher | `D ↩ α` — `α` absorbed into `D` |
+| `Converter.par α β`, `parL α _`, `parR _ β` | `α ‖ β`, `α ‖ id`, `id ‖ β` |
+| `Converter.pair X Y` | `[X, Y]` |
+| `Converter.realWorld R π` | `R ; π` |
+| `Converter.pow α n` | `α ^ n` |
+| `Converter.relay ρ` | dropped where it is composed: a relay only moves ports |
+
+A declaration applied to the parameters it is stated under is printed by its name alone.
+
+---
+
+## §11 Every static check
+
+| check | where | says |
+|---|---|---|
+| **S9** | bodies | a payload (`x value`, `xs head`, `xs tail`, `m[k]`) is read only below a guard that establishes it |
+| **S10** | pipelines | at a joint, what one claim builds is what the next assumes, grouped alike; `on` names the bundle's first part; a party is corruptible alike on both sides |
+| **S13** | resources | a question whose answer carries data is answered in every state |
+| replies | rules, handlers | a body ends with `reply`, with its own question's answer |
+| handlers | converters | each outside question is answered by exactly one handler (or `skip`) |
+| quantum data | bodies | used once, never copied, never read by a classical expression, discarded only by `drop` |
+| models | every declaration | each type held is one the model can hold (`CanHold`) |
+| corruption | adaptive claims | a party holding quantum data cannot be corrupted (its record would copy it); a custom party needs `ideal for X` |

@@ -17,6 +17,7 @@ model ACLangTest.KlPMF
 
 variable (M : Type)
 
+-- #region wire
 resource WIRE (T : Type) where
   interface A : Put T => Done
   interface B : Take => Got (Option T)
@@ -36,6 +37,7 @@ resource WIRE (T : Type) where
        let x := inbox head
        inbox := inbox tail
        reply B.Got (some x)
+-- #endregion
 
 resource BOX (T : Type) where
   interface A : Send T => Sent
@@ -47,6 +49,7 @@ resource BOX (T : Type) where
   rule receive: on B.Receive do reply B.Got (sent at 0)
   rule count: on E.Count do reply E.Seen (sent length)
 
+-- #region relay
 protocol relay where
   assumes wire : WIRE M
   builds  box  : BOX M
@@ -62,7 +65,9 @@ protocol relay where
       x <- wire.Take
       got := got + 1
       reply out.Got x
+-- #endregion
 
+-- #region blocking
 -- Nobody attacking: each `Flush` carries the next item on the wire to Bob.
 blocking flush (T : Type) for E of WIRE T :=
   interface out : Flush => Done
@@ -77,7 +82,9 @@ blocking flush (T : Type) for E of WIRE T :=
 
 -- Nobody attacking: nobody counts.
 blocking idle (T : Type) for E of BOX T := skip
+-- #endregion
 
+-- #region claim
 claim relay_secure : [ wire : WIRE M ] -[ relay, 0 ]-> box : BOX M
 where
   simulator sim :=
@@ -89,8 +96,10 @@ where
 
 /-- The claim is a statement of the core. -/
 example : Prop := relay_secure.statement M
+-- #endregion
 
 -- An assumption, and an error through a reduction to it.
+-- #region eps
 assumption same_box : eps := BOX M ~[eps] BOX M
 
 claim relay_eps : [ wire : WIRE M ] -[ relay, eps via rho ]-> box : BOX M
@@ -110,6 +119,7 @@ where
       reply out.box.Got x
     on out.wire.Read => reply out.wire.Wire []
     on out.wire.Inject _ => reply out.wire.Done
+-- #endregion
 
 example : Prop := relay_eps.statement M
 
@@ -127,6 +137,7 @@ where
 example : Prop := relay_own.statement M
 
 -- The same relay, its parties corruptible.
+-- #region corruptible
 protocol relayC where
   assumes wire : WIRE M
   builds  box  : BOX M
@@ -142,6 +153,7 @@ protocol relayC where
       x <- wire.Take
       reply out.Got x
     corrupted: passive
+-- #endregion
 
 /-- The corruptible protocol is a converter of the core: honest ports and corruption ports outside,
 the parties' adversary faces beside them. -/
@@ -154,8 +166,10 @@ example : AC.Converter (C := ACLangTest.KlPMF) (WIRE.H M).iface (BOX.H M).iface 
 
 /-! ## Systems -/
 
+-- #region system
 -- The relay, run on its wire: a resource in its own right, Eve at the wire.
 resource RELAYED := relay on [ wire : WIRE M ]
+-- #endregion
 
 /-- A system has the faces of what its protocol builds, and its components' adversarial faces. -/
 example : AC.Converter (C := ACLangTest.KlPMF) AC.Interface.empty

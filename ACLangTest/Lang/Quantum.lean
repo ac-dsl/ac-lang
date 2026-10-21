@@ -22,6 +22,7 @@ def prep : 𝟙_ KlPMF ⟶ Q := det fun _ => true
 def flipQ : Q ⟶ Q := det (!·)
 def meas : Q ⟶ AC.reg KlPMF Bool := det id
 
+-- #region qbox
 resource QBOX where
   -- Holds a qubit: Alice swaps one in, Bob takes it, Eve measures what is held.
   interface A : Put Q => Done
@@ -44,6 +45,7 @@ resource QBOX where
     r <- prep
     q := r
     reply E.Saw b
+-- #endregion
 
 unseal QBOX.res in
 /-- Eve's peek measures what is held, and prepares it afresh; the count is untouched. -/

@@ -15,6 +15,7 @@ namespace ACLangTest.Resource
 
 model ACLangTest.KlPMF
 
+-- #region coin
 resource COIN where
   -- A coin, flipped once, then shown as often as asked.
   interface A : Look => Face Bool
@@ -23,6 +24,7 @@ resource COIN where
   rule look: on A.Look do
     shown := if shown = 2 then 2 else shown + 1
     reply A.Face face
+-- #endregion
 
 resource WIRE (T : Type) where
   -- An insecure wire: Alice puts items on it; Eve reads everything on it and
@@ -56,9 +58,11 @@ resource RO (D R : Type) where
     do when x not in table: table[x] <-$ uniform R
        reply i.Value table[x]
 
+-- #region with
 resource SILENT := WIRE with
   -- A wire Eve cannot write to: her injections go nowhere.
   rule inject: on E.Inject _ do reply E.Done
+-- #endregion
 
 unseal SILENT.res WIRE.res in
 example : (SILENT.res Nat).State = (WIRE.res Nat).State := rfl

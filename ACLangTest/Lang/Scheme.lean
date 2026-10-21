@@ -15,6 +15,7 @@ namespace ACLangTest.Scheme
 
 model ACLangTest.KlPMF
 
+-- #region scheme
 scheme Signature where
   types M PK SK S, and a hash from D to R
   keygen : random (PK × SK)
@@ -48,6 +49,7 @@ resource SIGNER where
   rule sign: on A.Sign m do
     s <- sign pk sk m using table
     reply A.Signature s
+-- #endregion
 
 resource SIG where
   interface A : Sign M => Signature (Option S)

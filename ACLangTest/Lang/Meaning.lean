@@ -28,6 +28,7 @@ example : True := means COIN (COIN.res.toConv.comp (AC.Converter.relay (CIface.s
 unseal COIN.res in example : True := means COIN.res (CIface.Handler.res COIN.init COIN.handler) rfl
 unseal SILENT.res WIRE.res in example : True := means (SILENT.res Nat).State (WIRE.res Nat).State rfl
 
+-- #region meaning
 unseal relay.alice in
 /-- A party is its handler run from its preparation; a protocol, its parties side by side between
 relays. -/
@@ -36,6 +37,7 @@ unseal relay in example : True := means (relay M) ((AC.Converter.relay _).comp
   (((relay.alice M).par (relay.bob M)).comp (AC.Converter.relay _))) rfl
 
 unseal RELAYED in
+-- #endregion
 /-- A system is its protocol run on what it assumes, the adversary's ports passed through. -/
 example : True := means (RELAYED M)
   ((WIRE M).comp (((relay M).parL (WIRE.E M).iface).comp (AC.Converter.relay _))) rfl

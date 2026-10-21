@@ -16,6 +16,7 @@ model ACLangTest.KlPMF
 
 variable (M : Type)
 
+-- #region adaptive
 claim relayC_adaptive : [ wire : WIRE M ] -[ relayC, 0 ]-> box : BOX M
   against adaptive { {}, {A}, {B} }
 where
@@ -31,12 +32,14 @@ where
     on out.wire.B.Take => reply out.wire.B.Take none
     on out.wire.Read => reply out.wire.Wire []
     on out.wire.Inject _ => reply out.wire.Done
+-- #endregion
 
 /-- The claim is a statement of the core: one construction per honest set. -/
 example : Prop := relayC_adaptive.statement M
 
 -- The ideal world written out, for each honest set: the box, its parties corruptible; a corrupted
 -- Alice's sends go nowhere, and Eve learns how many were sent.
+-- #region written
 resource IDEALBOX (X : Set String) (T : Type) where
   interface A
     Send T => Sent
@@ -75,10 +78,12 @@ where
       _ <- box.Count
       reply out.wire.Wire []
     on out.wire.Inject _ => reply out.wire.Done
+-- #endregion
 
 example : Prop := relayC_written.statement M
 
 -- Alice corrupted in her own way: the adversary may steal her key, and her sends go nowhere.
+-- #region custom
 protocol relayK where
   assumes wire : WIRE M
   builds  box  : BOX M
@@ -98,6 +103,7 @@ protocol relayK where
       x <- wire.Take
       reply out.Got x
     corrupted: passive
+-- #endregion
 
 example := relayK.corruptible M
 
