@@ -1,10 +1,10 @@
 /-
-# Classical converters, simulated
+# Classical converters, simulated: the theorems
 
 The core proves `≈` by simulations (`AC.Converter.Hom`): a map of states commuting with every answer.
 For classical converters this file reduces such a proof to an equation between Lean code.
 
-**A classical converter, against a composite** (`CIface.Handler.homComp`). Let `h` be a classical
+**A classical converter, against a composite** (`Simulation.equiv`). Let `h` be a classical
 handler, and `h₁`, `h₂` two more, `h₂` sitting on `h₁`. Suppose a Lean function `f` maps `h`'s state
 to the pair of `h₂`'s and `h₁`'s states, and running `h` then `f` is running `h₂` with `h₁`
 substituted for its questions (`Eff.interp`). Then `h` is simulated by the stack of `h₁` and `h₂`,
@@ -16,14 +16,17 @@ registers. Only the register β-law is used: a register just written holding `x`
 end. So whenever the stack's lower converter is asked a question, its registers hold values just
 written.
 
-**Beside ports passed on** (`CIface.Handler.equiv_beside`): the same, when the upper handler answers
+**Beside ports passed on** (`SimulationBeside.equiv`): the same, when the upper handler answers
 only some ports and the others pass straight to the lower one.
 
 There is no η-law: reading a register and writing it back is a measurement, not the identity, in the
 quantum model. That is why the simulation runs *from* the single converter *to* the stack, and not
 the other way.
 -/
-import ACLang.Target.Eff
+import ACLang.Target.Eff.Basic
+
+import ACLang.Target.Simulate.Defs
+import ACLang.Target.Eff.Basic
 import AC.System.Equiv
 
 universe v u
@@ -33,208 +36,11 @@ namespace ACLang
 open CategoryTheory MonoidalCategory AC
 
 variable {C : Type u} [Category.{v} C] [MonoidalCategory C]
-
-/-! ## Programs: what follows can be done in every branch -/
-
-section prog
-
-variable {P : Interface C}
-
-theorem precomp_precomp {A'' A' A B : C} (m' : A'' ⟶ A') (m : A' ⟶ A) (p : Prog P A B) :
-    (p.precomp m).precomp m' = p.precomp (m' ≫ m) := by
-  cases p <;> simp [Prog.precomp]
-
-theorem precomp_comp {A' A B D : C} (m : A' ⟶ A) (p : Prog P A B) (q : Prog P B D) :
-    (p.precomp m).comp q = (p.comp q).precomp m := by
-  cases p with
-  | ret f => exact (precomp_precomp m f q).symm
-  | _ => rfl
-
-theorem caseAt_comp (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B D : C}
-    (k : X → Prog P (ctx (Γ₁ ++ Γ₂)) B) (q : Prog P B D) :
-    (caseAt X Γ₁ Γ₂ k).comp q = caseAt X Γ₁ Γ₂ fun x => (k x).comp q := by
-  simp [caseAt, Prog.comp, precomp_comp]
-
-variable [SymmetricCategory C] [Model C]
-
-omit [Model C] in
-theorem callAt_comp (i : P.Port) (Γ : List C) {B D : C} (k : Prog P (ctx (P.Out i :: Γ)) B)
-    (q : Prog P B D) : (callAt i Γ k).comp q = callAt i Γ (k.comp q) := by
-  simp [callAt, Prog.comp, precomp_comp]
-
-theorem sampleAt_comp (X : Type) [Fintype X] [Nonempty X] [Register C X] [Uniform C X]
-    (Γ : List C) {B D : C} (k : X → Prog P (ctx Γ) B) (q : Prog P B D) :
-    (sampleAt X Γ k).comp q = sampleAt X Γ fun x => (k x).comp q := by
-  simp [sampleAt, precomp_comp, caseAt_comp]
-
-variable [Classical C]
-
-/-- What follows compiled code can be done at each of its ends. -/
-theorem Eff.toProg_comp {I : CIface C} {α : Type} {Γ : List C} {B D : C} (c : Eff I α)
-    (k : α → Prog I.iface (ctx Γ) B) (q : Prog I.iface B D) :
-    (c.toProg k).comp q = c.toProg fun a => (k a).comp q := by
-  induction c with
-  | pure a => rfl
-  | draw X c ih => simp only [Eff.toProg, sampleAt_comp, ih]
-  | ask i q' c ih => simp only [Eff.toProg, precomp_comp, callAt_comp, caseAt_comp, ih]
-
-/-- Compiling `g <$> c` is compiling `c`, continuing with `g` of its result. -/
-theorem Eff.toProg_map {I : CIface C} {α β : Type} {Γ : List C} {B : C} (g : α → β) (c : Eff I α)
-    (k : β → Prog I.iface (ctx Γ) B) : (g <$> c).toProg k = c.toProg fun a => k (g a) :=
-  Eff.toProg_bind c (fun a => pure (g a)) k
-
-theorem readVals_comp {B D : C} :
-    (Ts : List (RegTy C)) → (k : Vals Ts → Prog P (𝟙_ C) B) → (q : Prog P B D) →
-      (readVals Ts k).comp q = readVals Ts fun v => (k v).comp q
-  | [], _, _ => rfl
-  | T :: Ts, k, q => by
-    simp only [readVals, Prog.comp, precomp_comp, readVals_comp Ts]
-
-end prog
-
-/-! ## Running: what follows can be done at every end, and a state just written is read back -/
-
 variable [SymmetricCategory C] [Model C] [Classical C]
-
-section run
-
-variable {I : CIface C} (R : Resource I.iface)
-
-/-- What follows running compiled code can be done at each of its ends. -/
-theorem run_toProg_comp {α : Type} {Γ : List C} {B D : C} (c : Eff I α)
-    {k : α → Prog I.iface (ctx Γ) B} {k' : α → Prog I.iface (ctx Γ) D} {X : B ⊗ R.State ⟶ D ⊗ R.State}
-    (h : ∀ a, run R (k a) ≫ X = run R (k' a)) :
-    run R (c.toProg k) ≫ X = run R (c.toProg k') := by
-  induction c with
-  | pure a => exact h a
-  | draw X c ih =>
-    simp only [Eff.toProg, sampleAt, run_precomp, run_caseAt, Category.assoc, Register.case_comp, ih]
-  | ask i q c ih =>
-    simp only [Eff.toProg, run_precomp, run_callAt, run_caseAt, Category.assoc, Register.case_comp,
-      ih]
-
-/-- What follows reading every register can be done in every branch. -/
-theorem run_readVals_comp {P : Interface C} (R : Resource P) {B D : C} :
-    (Ts : List (RegTy C)) → {k : Vals Ts → Prog P (𝟙_ C) B} → {k' : Vals Ts → Prog P (𝟙_ C) D} →
-      {X : B ⊗ R.State ⟶ D ⊗ R.State} → (∀ v, run R (k v) ≫ X = run R (k' v)) →
-      run R (readVals Ts k) ≫ X = run R (readVals Ts k')
-  | [], _, _, _, h => h ⟨⟩
-  | T :: Ts, _, _, _, h => by
-    simp only [readVals, run, run_precomp, Category.assoc, Register.case_comp]
-    congr 1
-    funext x
-    rw [run_readVals_comp R Ts fun vs => h (x, vs)]
-
-/-- **A state just written is read back**: the register β-law, for a whole state. -/
-@[reassoc] theorem writeVals_run_readVals {P : Interface C} (R : Resource P) {B : C} :
-    (Ts : List (RegTy C)) → (v : Vals Ts) → (k : Vals Ts → Prog P (𝟙_ C) B) →
-      (writeVals Ts v ▷ R.State) ≫ run R (readVals Ts k) = run R (k v)
-  | [], ⟨⟩, k => by simp [writeVals, readVals]
-  | T :: Ts, (x, vs), k => by
-    simp only [readVals, run, run_precomp, Register.comp_case]
-    calc _ = Register.case ((writeVals Ts vs ▷ R.State) ≫ (λ_ _).inv ≫
-          (𝟙_ C ◁ ((λ_ _).inv ≫ (Register.point x ▷ (ctx (regs Ts) ⊗ R.State)))))
-          (fun y => (α_ (𝟙_ C) (ctx (regs Ts)) R.State).inv ≫ ((λ_ _).hom ▷ R.State) ≫
-            run R (readVals Ts fun vs => k (y, vs))) := by
-          congr 1
-          simp only [writeVals, tensorHom_def']
-          monoidal
-      _ = _ := by
-          rw [← Register.comp_case, ← Register.comp_case, Register.case_point,
-            ← writeVals_run_readVals R Ts vs (fun vs => k (x, vs))]
-          monoidal
-
-/-- β, evaluated. -/
-theorem writeVals_eval_readVals {B : C} (Ts : List (RegTy C)) (v : Vals Ts)
-    (k : Vals Ts → Prog (Interface.empty (C := C)) (𝟙_ C) B) :
-    writeVals Ts v ≫ (readVals Ts k).eval = (k v).eval := by
-  simp only [eval_eq_run]
-  rw [rightUnitor_inv_naturality_assoc, reassoc_of% (writeVals_run_readVals Resource.trivial Ts v k)]
-
-/-- Reading every register and preparing what the values say, run: the same, evaluated, beside the
-resource's state. -/
-theorem run_readVals_ret {P : Interface C} (R : Resource P) {B : C} :
-    (Ts : List (RegTy C)) → (g : Vals Ts → (𝟙_ C ⟶ B)) →
-      run R (readVals Ts fun v => .ret (g v)) =
-        (readVals (P := Interface.empty (C := C)) Ts fun v => .ret (g v)).eval ▷ R.State
-  | [], g => by simp [readVals]
-  | T :: Ts, g => by
-    simp only [readVals, run, run_precomp, eval_case, eval_precomp, Register.case_whiskerRight,
-      run_readVals_ret R Ts]
-    congr 1
-    funext x
-    simp only [comp_whiskerRight]
-
-omit [SymmetricCategory C] [Model C] [Classical C] in
-theorem close_comp {P : Interface C} [IsEmpty P.Port] {A B D : C} :
-    (p : Prog P A B) → (q : Prog P B D) → (p.comp q).close = p.close ≫ q.close
-  | .ret f, q => by simp [Prog.comp]
-  | .call i _ _ _, _ => (IsEmpty.false i).elim
-  | @Prog.case _ _ _ _ _ _ X _ L R f k, q => by
-    simp [Prog.comp, close_comp, Register.case_comp]
-
-/-- Compiled code that asks nothing, with equal ends: the same morphism. -/
-theorem close_toProg_congr {I : CIface C} [IsEmpty I.Port] {α : Type} {B : C}
-    {k k' : α → Prog I.iface (ctx []) B} (h : ∀ a, (k a).close = (k' a).close) :
-    (c : Eff I α) → (c.toProg k).close = (c.toProg k').close
-  | .pure a => h a
-  | @Eff.draw _ _ _ _ _ _ _ _ X _ _ _ c => by
-    simp [Eff.toProg, sampleAt, caseAt, close_toProg_congr h (c _)]
-  | .ask i _ _ => (IsEmpty.false i).elim
-
-/-- What follows compiled code that asks nothing can be done at each of its ends. -/
-theorem close_toProg_comp {I : CIface C} [IsEmpty I.Port] {α : Type} {B D : C} (c : Eff I α)
-    (k : α → Prog I.iface (ctx []) B) (g : B ⟶ D) :
-    (c.toProg k).close ≫ g = (c.toProg fun a => (k a).comp (.ret g)).close := by
-  rw [← Eff.toProg_comp, close_comp, Prog.close_ret]
-
-omit [SymmetricCategory C] [Model C] [Classical C] in
-/-- Work on the right context can be done in every branch. -/
-theorem Register.case_right {X : Type} [Register C X] {A L R R' D : C}
-    (f : A ⟶ L ⊗ (reg C X ⊗ R)) (r : R ⟶ R') (g : X → (L ⊗ R' ⟶ D)) :
-    Register.case (f ≫ (L ◁ (reg C X ◁ r))) g = Register.case f fun x => (L ◁ r) ≫ g x := by
-  simpa [id_tensorHom] using Register.case_context f (𝟙 L) r g
-
-omit [SymmetricCategory C] [Model C] [Classical C] in
-/-- β, at a position, running: a register just prepared holding `x`, looked at, selects the `x`
-branch. -/
-theorem intro_run_caseAt {P : Interface C} (R : Resource P) {X : Type} [Register C X]
-    (Γ₁ Γ₂ : List C) {B : C} (x : X) (k : X → Prog P (ctx (Γ₁ ++ Γ₂)) B) :
-    (intro Γ₁ Γ₂ (Register.point x) ▷ R.State) ≫ run R (caseAt X Γ₁ Γ₂ k) = run R (k x) := by
-  rw [run_caseAt, Register.comp_case]
-  have e : (intro Γ₁ Γ₂ (Register.point x) ▷ R.State) ≫ ((split Γ₁ (reg C X) Γ₂).hom ▷ R.State) ≫
-        (α_ (ctx Γ₁) (reg C X ⊗ ctx Γ₂) R.State).hom ≫ (ctx Γ₁ ◁ (α_ (reg C X) (ctx Γ₂) R.State).hom) =
-      ((join Γ₁ Γ₂).inv ▷ R.State) ≫ (α_ (ctx Γ₁) (ctx Γ₂) R.State).hom ≫
-        (ctx Γ₁ ◁ ((λ_ _).inv ≫ (Register.point x ▷ (ctx Γ₂ ⊗ R.State)))) := by
-    simp only [intro, comp_whiskerRight, Category.assoc]
-    rw [← comp_whiskerRight_assoc (split Γ₁ (reg C X) Γ₂).inv, Iso.inv_hom_id, id_whiskerRight,
-      Category.id_comp]
-    monoidal
-  rw [e, ← Register.comp_case, ← Register.comp_case, Register.case_point]
-  simp
-
-end run
-
-/-! ## Substitution, in Lean -/
-
-/-- **Run code asking `M` with `h` answering**, from `h`'s state `s`: `h` substituted for every
-question, its state threaded along. -/
-def Eff.interp {I M : CIface C} {T : List (RegTy C)} {α : Type} (h : CIface.Handler I M T) :
-    Eff M α → Vals T → Eff I (α × Vals T)
-  | .pure a, s => pure (a, s)
-  | @Eff.draw _ _ _ _ _ _ _ _ X _ _ _ k, s => .draw X fun x => interp h (k x) s
-  | .ask i q k, s => h i q s >>= fun bs => interp h (k bs.1) bs.2
 
 section interp
 
 variable {I M : CIface C} {T : List (RegTy C)} {α β : Type} (h : CIface.Handler I M T)
-
-/-- The constructor is the monad's `pure`. -/
-@[simp] theorem Eff.pure_eq {β : Type} (b : β) : (Eff.pure b : Eff M β) = Pure.pure b := rfl
-
-@[simp] theorem Eff.interp_pure (a : α) (s : Vals T) :
-    (Pure.pure a : Eff M α).interp h s = Pure.pure (a, s) :=
-  rfl
 
 @[simp] theorem Eff.interp_query (i : M.Port) (q : M.Q i) (s : Vals T) :
     (Eff.query i q).interp h s = h i q s := by
@@ -353,19 +159,6 @@ section stack
 
 variable {I M O : CIface C} {Ts T₁ T₂ : List (RegTy C)}
 
-/-- The stack's state, written: the upper handler's registers, then the lower one's. -/
-def writePair (v : Vals T₂ × Vals T₁) : 𝟙_ C ⟶ ctx (regs T₂) ⊗ ctx (regs T₁) :=
-  (λ_ _).inv ≫ (writeVals T₂ v.1 ⊗ₘ writeVals T₁ v.2)
-
-/-- **The simulation**: read the state, and write `f` of it into the stack's. -/
-def stackMap (f : Vals Ts → Vals T₂ × Vals T₁) : ctx (regs Ts) ⟶ ctx (regs T₂) ⊗ ctx (regs T₁) :=
-  (readVals (P := Interface.empty (C := C)) Ts fun v => .ret (writePair (f v))).eval
-
-/-- An answer and the stack's state, written. -/
-def writeAnswer {X : Type} [CanHold C X] (r : X × (Vals T₂ × Vals T₁)) :
-    𝟙_ C ⟶ reg C X ⊗ (ctx (regs T₂) ⊗ ctx (regs T₁)) :=
-  (λ_ _).inv ≫ (Register.point r.1 ⊗ₘ writePair r.2)
-
 /-- Running `h`, then the simulation: running `h`, writing `f` of its next state. -/
 theorem run_answer_stackMap (R : Resource I.iface) (h : CIface.Handler I O Ts)
     (f : Vals Ts → Vals T₂ × Vals T₁) (j : O.Port) :
@@ -464,37 +257,26 @@ theorem init_stackMap (init : Eff (CIface.empty (C := C)) (Vals Ts))
   simp [Prog.comp, Prog.precomp, writePair, tensorHom_def, unitors_inv_equal]
   rfl
 
-/-- **A classical converter, simulated by a stack.** If `f` maps `h`'s state to the stack's, and
-`h` followed by `f` is the upper handler with the lower one substituted (`hstep`), from states
-prepared alike (`hinit`), then the stack simulates `h`. -/
-def CIface.Handler.homComp (h : CIface.Handler I O Ts) (init : Eff (CIface.empty (C := C)) (Vals Ts))
-    (h₁ : CIface.Handler I M T₁) (i₁ : Eff (CIface.empty (C := C)) (Vals T₁))
-    (h₂ : CIface.Handler M O T₂) (i₂ : Eff (CIface.empty (C := C)) (Vals T₂))
-    (f : Vals Ts → Vals T₂ × Vals T₁)
-    (hinit : f <$> init = (do let v₁ ← i₁; let v₂ ← i₂; pure (v₂, v₁)))
-    (hstep : ∀ j q v, (fun y => (y.1, f y.2)) <$> h j q v =
-      (fun r => (r.1.1, (r.1.2, r.2))) <$> (h₂ j q (f v).1).interp h₁ (f v).2) :
-    Converter.Hom (h.conv init) ((h₁.conv i₁).comp (h₂.conv i₂)) where
-  h := stackMap f
-  init := init_stackMap init i₁ i₂ f hinit
+variable {h : CIface.Handler I O Ts} {i₀ : Eff (CIface.empty (C := C)) (Vals Ts)}
+  {h₁ : CIface.Handler I M T₁} {i₁ : Eff (CIface.empty (C := C)) (Vals T₁)}
+  {h₂ : CIface.Handler M O T₂} {i₂ : Eff (CIface.empty (C := C)) (Vals T₂)}
+
+/-- **A classical converter, simulated by a stack**: the simulation's map of states, written. -/
+def Simulation.hom (s : Simulation h i₀ h₁ i₁ h₂ i₂) :
+    Converter.Hom (h.conv i₀) ((h₁.conv i₁).comp (h₂.conv i₂)) where
+  h := stackMap s.f
+  init := init_stackMap i₀ i₁ i₂ s.f s.init
   answer R j := by
-    refine (run_answer_stackMap R h f j).trans (Eq.trans ?_ (stackMap_run_comp R h₁ i₁ h₂ i₂ f j).symm)
+    refine (run_answer_stackMap R h s.f j).trans (Eq.trans ?_ (stackMap_run_comp R h₁ i₁ h₂ i₂ s.f j).symm)
     congr 2
     funext x
-    have := congrArg (fun c => c.toProg (Γ := []) fun r => Prog.ret (writeAnswer r))
-      (hstep j x.1 x.2)
+    have := congrArg (fun c => c.toProg (Γ := []) fun r => Prog.ret (writeAnswer r)) (s.step j x.1 x.2)
     simpa only [Eff.toProg_map] using this
 
 /-- **A classical converter is equivalent to a stack** simulating it. -/
-theorem CIface.Handler.equiv_comp (h : CIface.Handler I O Ts)
-    (init : Eff (CIface.empty (C := C)) (Vals Ts)) (h₁ : CIface.Handler I M T₁)
-    (i₁ : Eff (CIface.empty (C := C)) (Vals T₁)) (h₂ : CIface.Handler M O T₂)
-    (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) (f : Vals Ts → Vals T₂ × Vals T₁)
-    (hinit : f <$> init = (do let v₁ ← i₁; let v₂ ← i₂; pure (v₂, v₁)))
-    (hstep : ∀ j q v, (fun y => (y.1, f y.2)) <$> h j q v =
-      (fun r => (r.1.1, (r.1.2, r.2))) <$> (h₂ j q (f v).1).interp h₁ (f v).2) :
-    h.conv init ≈ (h₁.conv i₁).comp (h₂.conv i₂) :=
-  (h.homComp init h₁ i₁ h₂ i₂ f hinit hstep).equiv
+theorem Simulation.equiv (s : Simulation h i₀ h₁ i₁ h₂ i₂) :
+    h.conv i₀ ≈ (h₁.conv i₁).comp (h₂.conv i₂) :=
+  s.hom.equiv
 
 end stack
 
@@ -507,32 +289,6 @@ one's state alone. -/
 section beside
 
 variable {I M O A : CIface C} {Ts T₁ T₂ : List (RegTy C)}
-
-/-- The left ports of a sum. -/
-@[reducible] def CIface.inlRelabel (M A : CIface C) : Relabel (M.sum A).iface M.iface where
-  f := Sum.inl
-  hIn _ := rfl
-  hOut _ := rfl
-
-/-- **A classical converter beside ports it passes on**: the core's `parL`, between the classical
-sums and the core's. -/
-@[reducible] def CIface.Handler.beside (A : CIface C) (init : Eff (CIface.empty (C := C)) (Vals T₂))
-    (h : CIface.Handler M O T₂) : Converter (M.sum A).iface (O.sum A).iface :=
-  (Converter.relay (CIface.sumRelabel M A)).comp
-    (((h.conv init).parL A.iface).comp (Converter.relay (CIface.sumRelabel' O A)))
-
-/-- The same, as one converter: what the simulation is proved against. -/
-@[reducible] def CIface.Handler.besideRaw (A : CIface C) (init : Eff (CIface.empty (C := C)) (Vals T₂))
-    (h : CIface.Handler M O T₂) : Converter (M.sum A).iface (O.sum A).iface where
-  State := ctx (regs T₂)
-  init := (h.conv init).init
-  answer
-    | .inl j => (h.answer j).rename (CIface.inlRelabel M A)
-    | .inr a => Prog.pass (P := (M.sum A).iface) (.inr a) _
-
-/-- A handler's left ports. -/
-@[reducible] def CIface.Handler.restrictL (h : CIface.Handler I (M.sum A) T₁) : CIface.Handler I M T₁ :=
-  fun j => h (.inl j)
 
 /-- A converter on a sum, seen through its left ports: the converter of its left ports. -/
 def restrictAttachIso (h₁ : CIface.Handler I (M.sum A) T₁) (i₁ : Eff (CIface.empty (C := C)) (Vals T₁))
@@ -625,24 +381,24 @@ theorem beside_inr (h : CIface.Handler I (O.sum A) Ts) (h₁ : CIface.Handler I 
   simp only [tensorHom_def]
   monoidal
 
+section
+
+variable {h : CIface.Handler I (O.sum A) Ts} {i₀ : Eff (CIface.empty (C := C)) (Vals Ts)}
+  {h₁ : CIface.Handler I (M.sum A) T₁} {i₁ : Eff (CIface.empty (C := C)) (Vals T₁)}
+  {h₂ : CIface.Handler M O T₂} {i₂ : Eff (CIface.empty (C := C)) (Vals T₂)}
+
 /-- **A classical converter, simulated by a stack passing some ports on.** -/
-def CIface.Handler.homBeside (h : CIface.Handler I (O.sum A) Ts)
-    (init : Eff (CIface.empty (C := C)) (Vals Ts)) (h₁ : CIface.Handler I (M.sum A) T₁)
-    (i₁ : Eff (CIface.empty (C := C)) (Vals T₁)) (h₂ : CIface.Handler M O T₂)
-    (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) (f : Vals Ts → Vals T₂ × Vals T₁)
-    (hinit : f <$> init = (do let v₁ ← i₁; let v₂ ← i₂; pure (v₂, v₁)))
-    (hl : ∀ j q v, (fun y => (y.1, f y.2)) <$> h (.inl j) q v =
-      (fun r => (r.1.1, (r.1.2, r.2))) <$> (h₂ j q (f v).1).interp h₁.restrictL (f v).2)
-    (hr : ∀ a q v, (fun y => (y.1, f y.2)) <$> h (.inr a) q v =
-      (fun r => (r.1, ((f v).1, r.2))) <$> h₁ (.inr a) q (f v).2) :
-    Converter.Hom (h.conv init) ((h₁.conv i₁).comp (h₂.besideRaw A i₂)) where
-  h := stackMap f
-  init := init_stackMap init i₁ i₂ f hinit
+def SimulationBeside.hom (s : SimulationBeside h i₀ h₁ i₁ h₂ i₂) :
+    Converter.Hom (h.conv i₀) ((h₁.conv i₁).comp (h₂.besideRaw A i₂)) where
+  h := stackMap s.f
+  init := init_stackMap i₀ i₁ i₂ s.f s.init
   answer R
     | .inl j => by
       rw [beside_inl]
-      exact (CIface.Handler.homComp h.restrictL init h₁.restrictL i₁ h₂ i₂ f hinit hl).answer R j
-    | .inr a => beside_inr h h₁ i₁ h₂ i₂ R f a (hr a)
+      exact (show Simulation h.restrictL i₀ h₁.restrictL i₁ h₂ i₂ from ⟨s.f, s.init, s.left⟩).hom.answer R j
+    | .inr a => beside_inr h h₁ i₁ h₂ i₂ R s.f a (s.right a)
+
+end
 
 /-- Asking the left ports of a sum is asking the left half, renamed. -/
 theorem rename_inl {X Y : C} (p : Prog M.iface X Y) :
@@ -670,18 +426,11 @@ def CIface.Handler.besideHom (h₂ : CIface.Handler M O T₂) (i₂ : Eff (CIfac
       monoidal
 
 /-- **A classical converter is equivalent to a stack passing some ports on.** -/
-theorem CIface.Handler.equiv_beside (h : CIface.Handler I (O.sum A) Ts)
-    (init : Eff (CIface.empty (C := C)) (Vals Ts)) (h₁ : CIface.Handler I (M.sum A) T₁)
-    (i₁ : Eff (CIface.empty (C := C)) (Vals T₁)) (h₂ : CIface.Handler M O T₂)
-    (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) (f : Vals Ts → Vals T₂ × Vals T₁)
-    (hinit : f <$> init = (do let v₁ ← i₁; let v₂ ← i₂; pure (v₂, v₁)))
-    (hl : ∀ j q v, (fun y => (y.1, f y.2)) <$> h (.inl j) q v =
-      (fun r => (r.1.1, (r.1.2, r.2))) <$> (h₂ j q (f v).1).interp h₁.restrictL (f v).2)
-    (hr : ∀ a q v, (fun y => (y.1, f y.2)) <$> h (.inr a) q v =
-      (fun r => (r.1, ((f v).1, r.2))) <$> h₁ (.inr a) q (f v).2) :
-    h.conv init ≈ (h₁.conv i₁).comp (h₂.beside A i₂) :=
-  (h.homBeside init h₁ i₁ h₂ i₂ f hinit hl hr).equiv.trans
-    (Converter.Equiv.comp_right _ (h₂.besideHom i₂).equiv)
+theorem SimulationBeside.equiv {h : CIface.Handler I (O.sum A) Ts} {i₀ : Eff (CIface.empty (C := C)) (Vals Ts)}
+    {h₁ : CIface.Handler I (M.sum A) T₁} {i₁ : Eff (CIface.empty (C := C)) (Vals T₁)}
+    {h₂ : CIface.Handler M O T₂} {i₂ : Eff (CIface.empty (C := C)) (Vals T₂)}
+    (s : SimulationBeside h i₀ h₁ i₁ h₂ i₂) : h.conv i₀ ≈ (h₁.conv i₁).comp (h₂.beside A i₂) :=
+  s.hom.equiv.trans (Converter.Equiv.comp_right _ (h₂.besideHom i₂).equiv)
 
 end beside
 

@@ -7,7 +7,8 @@ superposition. The core has no randomness of its own (a model's morphisms may be
 that supports `uniform` says so with an instance of `Uniform C X`, per type: the register a law is
 about must be the model's own.
 
-`sample X g` draws `x` and continues with `g x`. The laws are what a proof by coupling uses:
+`sample X g` draws `x` and continues with `g x`. The laws, fields of `Uniform`, are what a proof by
+coupling uses:
 
 | law | says |
 |---|---|
@@ -18,9 +19,8 @@ about must be the model's own.
 
 `sampleAt` is the combinator generated code uses.
 -/
-import ACLang.Target.Context
+import ACLang.Target.Context.Defs
 import Mathlib.Algebra.BigOperators.Fin
-
 universe v u
 
 namespace ACLang
@@ -63,31 +63,5 @@ def sample (X : Type) [Fintype X] [Nonempty X] [Register C X] [Uniform C X] {A D
 def sampleAt {P : Interface C} (X : Type) [Fintype X] [Nonempty X] [Register C X] [Uniform C X]
     (Γ : List C) {B : C} (k : X → Prog P (ctx Γ) B) : Prog P (ctx Γ) B :=
   (caseAt X [] Γ k).precomp (intro [] Γ (Uniform.unif (C := C) (X := X)))
-
-section laws
-
-variable {X : Type} [Fintype X] [Nonempty X] [Register C X] [Uniform C X]
-
-theorem sample_perm (e : X ≃ X) {A D : C} (g : X → (A ⟶ D)) :
-    sample X (fun x => g (e x)) = sample X g :=
-  Uniform.sample_perm e g
-
-@[simp] theorem sample_const {A D : C} (f : A ⟶ D) : sample X (fun _ => f) = f :=
-  Uniform.sample_const f
-
-theorem prob_sample (g : X → (𝟙_ C ⟶ reg C Bool)) :
-    Accept.prob (sample X g) = (∑ x, Accept.prob (g x)) / Fintype.card X :=
-  Uniform.prob_sample g
-
-theorem whiskerLeft_sample (E : C) {A D : C} (g : X → (A ⟶ D)) :
-    E ◁ sample X g = sample X (fun x => E ◁ g x) :=
-  Uniform.whiskerLeft_sample E g
-
-/-- Anything done after every branch can be done after the draw. -/
-@[reassoc] theorem sample_comp {A D D' : C} (g : X → (A ⟶ D)) (h : D ⟶ D') :
-    sample X g ≫ h = sample X (fun x => g x ≫ h) := by
-  simp only [sample, sampleWith, Register.case_comp, Category.assoc]
-
-end laws
 
 end ACLang

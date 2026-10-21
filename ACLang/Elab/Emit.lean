@@ -7,7 +7,7 @@ nesting to the right, injections into nested sums, relabellings proved port by p
 -/
 import ACLang.Read
 import ACLang.Target.Scheme
-import ACLang.Target.Pow
+import ACLang.Target.Pow.Basic
 import ACLang.Target.Compose
 import AC.Security.Adaptive
 

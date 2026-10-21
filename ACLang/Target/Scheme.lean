@@ -10,7 +10,7 @@ nothing, `Eff CIface.empty T`; one that may also ask a hash, code asking the one
   random oracle, kept in the handler's state;
 * `Eff.route`: by asking a component below, `t`, which is then the random oracle.
 -/
-import ACLang.Target.Eff
+import ACLang.Target.Eff.Defs
 import ACLang.Expr
 
 universe v u

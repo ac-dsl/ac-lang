@@ -7,7 +7,7 @@ therefore never unfolds generated morphisms; it rewrites with this and reasons a
 (This belongs to ac-classical; it is here so that ac-lang's tests and benchmarks have it.)
 -/
 import ACLangTest.Model.KlPMF
-import ACLang.Target.Eff
+import ACLang.Target.Eff.Basic
 
 open CategoryTheory MonoidalCategory AC ACLang
 

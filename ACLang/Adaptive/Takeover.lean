@@ -33,8 +33,8 @@ corruption therefore comes with `c.programmed`: it holds in the programmed readi
 holds.
 -/
 import ACLang.Adaptive.Corrupt
-import ACLang.Target.Simulate
-import ACLang.Adaptive.Regroup
+import ACLang.Target.Simulate.Basic
+import ACLang.Adaptive.Regroup.Basic
 
 universe v u
 
@@ -147,7 +147,7 @@ def hide : CIface.Handler ((O.sum CIface.corruption).sum O.program) (O.sum CIfac
 
 /-! ## The theorems
 
-Each is a simulation (`CIface.Handler.equiv_comp`): a map of states, and an equation between Lean
+Each is a simulation (`SimulationBeside.equiv`): a map of states, and an equation between Lean
 code at every port, which `simp` checks case by case. -/
 
 set_option hygiene false in
@@ -165,9 +165,8 @@ theorem programmed_equiv (m : Mode) (dflt : ∀ j, O.A j) (n : Nat) (h : CIface.
     (h.programmed m dflt n).conv (programmedInit init) ≈
       ((h.corruptible m dflt n).conv (corruptInit init)).comp
         ((takeover m dflt).beside (O.leak (Vals Ts)) takeoverInit) := by
-  refine CIface.Handler.equiv_beside _ _ _ _ _ _
-    (fun ⟨v, c, hist, r, ()⟩ => ((r, c, ()), (v, c, hist, ())))
-    (by simp [programmedInit, corruptInit, takeoverInit]) ?_ ?_
+  refine SimulationBeside.equiv ⟨(fun ⟨v, c, hist, r, ()⟩ => ((r, c, ()), (v, c, hist, ()))),
+    (by simp [programmedInit, corruptInit, takeoverInit]), ?_, ?_⟩
   · rintro ((j | ⟨⟩) | j) q ⟨v, c, hist, r, ⟨⟩⟩
     by_ports
   · rintro ⟨⟩ q ⟨v, c, hist, r, ⟨⟩⟩
@@ -179,9 +178,8 @@ theorem corruptible_equiv (m : Mode) (dflt : ∀ j, O.A j) (n : Nat) (h : CIface
     (h.corruptible m dflt n).conv (corruptInit init) ≈
       ((h.programmed m dflt n).conv (programmedInit init)).comp
         ((hide (O := O)).beside (O.leak (Vals Ts)) (pure PUnit.unit)) := by
-  refine CIface.Handler.equiv_beside _ _ _ _ _ _
-    (fun ⟨v, c, hist, ()⟩ => (⟨⟩, (v, c, hist, none, ())))
-    (by simp [programmedInit, corruptInit]) ?_ ?_
+  refine SimulationBeside.equiv ⟨(fun ⟨v, c, hist, ()⟩ => (⟨⟩, (v, c, hist, none, ()))),
+    (by simp [programmedInit, corruptInit]), ?_, ?_⟩
   · rintro (j | ⟨⟩) q ⟨v, c, hist, ⟨⟩⟩
     by_ports
   · rintro ⟨⟩ q ⟨v, c, hist, ⟨⟩⟩
@@ -192,8 +190,8 @@ theorem watchedProgrammed_equiv (m : Mode) (dflt : ∀ j, O.A j) (seen : Bool) :
     (O.watchedProgrammed m dflt seen).conv (pure (false, [], none, ())) ≈
       ((O.watched m dflt seen).conv (pure (false, [], ()))).comp
         ((takeover m dflt).beside O.watch takeoverInit) := by
-  refine CIface.Handler.equiv_beside _ _ _ _ _ _ (fun ⟨c, hist, r, ()⟩ => ((r, c, ()), (c, hist, ())))
-    (by simp [takeoverInit]) ?_ ?_
+  refine SimulationBeside.equiv ⟨(fun ⟨c, hist, r, ()⟩ => ((r, c, ()), (c, hist, ()))),
+    (by simp [takeoverInit]), ?_, ?_⟩
   · rintro ((j | ⟨⟩) | j) q ⟨c, hist, r, ⟨⟩⟩
     by_ports
   · rintro (_ | j) q ⟨c, hist, r, ⟨⟩⟩
@@ -204,8 +202,8 @@ theorem watched_equiv (m : Mode) (dflt : ∀ j, O.A j) (seen : Bool) :
     (O.watched m dflt seen).conv (pure (false, [], ())) ≈
       ((O.watchedProgrammed m dflt seen).conv (pure (false, [], none, ()))).comp
         ((hide (O := O)).beside O.watch (pure PUnit.unit)) := by
-  refine CIface.Handler.equiv_beside _ _ _ _ _ _ (fun ⟨c, hist, ()⟩ => (⟨⟩, (c, hist, none, ())))
-    (by simp) ?_ ?_
+  refine SimulationBeside.equiv ⟨(fun ⟨c, hist, ()⟩ => (⟨⟩, (c, hist, none, ()))),
+    (by simp), ?_, ?_⟩
   · rintro (j | ⟨⟩) q ⟨c, hist, ⟨⟩⟩
     by_ports
   · rintro (_ | j) q ⟨c, hist, ⟨⟩⟩

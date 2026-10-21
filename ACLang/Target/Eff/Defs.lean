@@ -148,16 +148,6 @@ def lift : Eff (CIface.empty (C := C)) α → Eff I α
   | draw X k => draw X fun x => lift (k x)
   | ask i _ _ => i.elim
 
-@[simp] theorem lift_pure (a : α) : lift (pure a : Eff (CIface.empty (C := C)) α) = (pure a : Eff I α) :=
-  rfl
-
-@[simp] theorem lift_bind (c : Eff (CIface.empty (C := C)) α) (f : α → Eff (CIface.empty (C := C)) β) :
-    lift (I := I) (c >>= f) = lift c >>= fun a => lift (f a) := by
-  induction c with
-  | pure a => rfl
-  | draw X k ih => exact congrArg (draw X) (funext ih)
-  | ask i _ _ => exact i.elim
-
 /-- Code asking `I`, as code asking `I` beside `J`. -/
 def left {J : CIface C} : Eff I α → Eff (I.sum J) α
   | pure a => pure a
@@ -177,15 +167,6 @@ def toProg {Γ : List C} {B : C} : Eff I α → (α → Prog I.iface (ctx Γ) B)
 
 @[simp] theorem toProg_pure {Γ : List C} {B : C} (a : α) (k : α → Prog I.iface (ctx Γ) B) :
     toProg (pure a : Eff I α) k = k a := rfl
-
-/-- Compilation is a monad morphism, in continuation-passing form: compiling `c >>= f` is compiling
-`c`, continuing with the compilation of `f`. -/
-theorem toProg_bind {Γ : List C} {B : C} (c : Eff I α) (f : α → Eff I β)
-    (k : β → Prog I.iface (ctx Γ) B) : toProg (c >>= f) k = toProg c fun a => toProg (f a) k := by
-  induction c with
-  | pure a => rfl
-  | draw X c ih => simp only [draw_bind, toProg, ih]
-  | ask i q c ih => simp only [ask_bind, toProg, ih]
 
 end Eff
 

@@ -9,7 +9,7 @@ that port corrupts. For a classical converter this is a property of its Lean cod
 code, answering each port `j`, asks only at ports corrupting no more than `j` does is transparent
 (`CIface.Handler.conv_transparent`).
 -/
-import ACLang.Target.Eff
+import ACLang.Target.Eff.Defs
 import AC.Security.Adaptive
 
 universe v u

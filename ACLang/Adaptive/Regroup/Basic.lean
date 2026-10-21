@@ -1,17 +1,11 @@
 /-
-# Converters side by side, regrouped
+# Converters side by side, regrouped: the laws
 
-A protocol is its parties' converters side by side, their ports regrouped by relays. When each
-party's converter is itself a converter `Kₚ` on part of its ports, beside the rest `Lₚ`, the whole is
-the converters `Kₚ` side by side beside all the `Lₚ`, regrouped (`Unzips.par`). That is how a
-converter on the parties' honest ports alone is pulled out of a protocol (`ACLang.Adaptive.Takeover`).
-
-`Unzips β K L u u'` says `β` is `K` beside `L`, up to the relays `u`, `u'`. Relays only move ports, so
-the regrouping is checked port by port (`Unzips.congr`).
+`K` beside nothing is itself; side by side, regrouped (`Unzips.par`); a converter on part of each block,
+pulled out (`Unzips.slide`).
 -/
+import ACLang.Adaptive.Regroup.Defs
 import AC.SysQ
-import AC.Security.Defs
-
 universe v u
 
 namespace ACLang
@@ -31,11 +25,6 @@ theorem q_relay_sum (m : Relabel P Q) (m' : Relabel P' Q') :
     (Converter.relay (m.sum m')).q = (Converter.relay m).q ⊗ₘ (Converter.relay m').q := by
   rw [tensorHom_def, q_parL_relay, q_parR_relay, q_relay_comp]
   exact q_relay_congr (by rintro (j | j) <;> rfl)
-
-/-- `β` is `K` beside `L`, its ports regrouped by `u` and `u'`. -/
-def Unzips (β : Converter P Q) (K : Converter X Y) (L : Interface C) (u : Relabel P (X ⊕ᵢ L))
-    (u' : Relabel (Y ⊕ᵢ L) Q) : Prop :=
-  β ≈ (Converter.relay u).comp ((K.parL L).comp (Converter.relay u'))
 
 /-- `K` beside `L` is itself. -/
 theorem unzips_parL (K : Converter X Y) (L : Interface C) :

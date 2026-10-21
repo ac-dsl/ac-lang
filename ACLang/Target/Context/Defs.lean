@@ -23,10 +23,11 @@ writes literal lists and types check by computing on them.
 | `callAt` | ask the inside the question at the front of the context; the answer arrives at the front |
 | `forEach` | a classical loop, threading a classical state |
 
-Every combinator comes with the equations that run it (`run_caseAt`, `run_callAt`, `eval_caseAt`) and
-that push it through an `if` (the `_ite` lemmas), so that proofs never unfold its definition.
+Every combinator comes with the equations that run it (`run_caseAt`, `run_callAt`, `eval_caseAt`,
+in `ACLang.Target.Context.Basic`), so that proofs never unfold its definition.
 -/
 import AC.System.Converter
+
 
 universe v u
 
@@ -111,22 +112,7 @@ def callAt [SymmetricCategory C] (i : P.Port) (Γ : List C) {B : C}
     (k : Prog P (ctx (P.Out i :: Γ)) B) : Prog P (ctx (P.In i :: Γ)) B :=
   .call i (ctx Γ) (β_ (P.In i) (ctx Γ)).hom (k.precomp (β_ (ctx Γ) (P.Out i)).hom)
 
-/-! ## Evaluating and running the combinators -/
-
-/-- Looking at a register, evaluated. Holds by definition, but is deliberately not proved by `rfl`:
-`simp` would then use it as a definitional rewrite, and the kernel would recheck each use by
-unfolding — the model's `Register.case` first, which at the quantum model computes on matrices over
-the whole state space. As a propositional rewrite, it is checked once. -/
-@[simp] theorem eval_case (X : Type) [Register C X] (L R : C) {A B : C}
-    (f : A ⟶ L ⊗ (reg C X ⊗ R)) (k : X → Prog (Interface.empty (C := C)) (L ⊗ R) B) :
-    (Prog.case X L R f k).eval = Register.case f fun x => (k x).eval := id rfl
-
-@[simp] theorem eval_caseAt (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B : C}
-    (k : X → Prog (Interface.empty (C := C)) (ctx (Γ₁ ++ Γ₂)) B) :
-    (caseAt X Γ₁ Γ₂ k).eval =
-      Register.case (split Γ₁ (reg C X) Γ₂).hom fun x => (join Γ₁ Γ₂).hom ≫ (k x).eval := by
-  simp [caseAt, eval_precomp]
-
+/-! ## Closing a program that asks nothing -/
 /-- A program over an interface with no ports asks nothing: the morphism it is. (`AC.Prog.eval` is
 this for `Interface.empty`; a classical interface with no ports is not that one by definition.) -/
 def _root_.AC.Prog.close {P : Interface C} [IsEmpty P.Port] {A B : C} : Prog P A B → (A ⟶ B)
@@ -137,83 +123,5 @@ def _root_.AC.Prog.close {P : Interface C} [IsEmpty P.Port] {A B : C} : Prog P A
 
 @[simp] theorem _root_.AC.Prog.close_ret {P : Interface C} [IsEmpty P.Port] {A B : C} (f : A ⟶ B) :
     (Prog.ret f : Prog P A B).close = f := rfl
-
-/-- Not proved by `rfl`, for the reason given at `eval_case`. -/
-@[simp] theorem _root_.AC.Prog.close_case {P : Interface C} [IsEmpty P.Port] (X : Type) [Register C X]
-    (L R : C) {A B : C} (f : A ⟶ L ⊗ (reg C X ⊗ R)) (k : X → Prog P (L ⊗ R) B) :
-    (Prog.case X L R f k).close = Register.case f fun x => (k x).close := id rfl
-
-@[simp] theorem close_precomp {P : Interface C} [IsEmpty P.Port] {A' A B : C} (m : A' ⟶ A)
-    (p : Prog P A B) : (p.precomp m).close = m ≫ p.close := by
-  cases p with
-  | ret f => rfl
-  | call i _ _ _ => exact (IsEmpty.false i).elim
-  | case X L R f k => simp [Prog.precomp, Register.comp_case]
-
-/-- β, at a position: a register just prepared holding `x`, looked at, selects the `x` branch. -/
-theorem intro_eval_caseAt {X : Type} [Register C X] (Γ₁ Γ₂ : List C) {B : C} (x : X)
-    (k : X → Prog (Interface.empty (C := C)) (ctx (Γ₁ ++ Γ₂)) B) :
-    intro Γ₁ Γ₂ (Register.point x) ≫ (caseAt X Γ₁ Γ₂ k).eval = (k x).eval := by
-  rw [eval_caseAt, Register.comp_case]
-  have h : intro Γ₁ Γ₂ (Register.point x) ≫ (split Γ₁ (reg C X) Γ₂).hom =
-      (join Γ₁ Γ₂).inv ≫ (ctx Γ₁ ◁ ((λ_ (ctx Γ₂)).inv ≫ (Register.point x ▷ ctx Γ₂))) := by
-    simp [intro]
-  rw [h, ← Register.comp_case, Register.case_point, Iso.inv_hom_id_assoc]
-
-section run
-
-variable (R : Resource P)
-
-@[simp] theorem run_caseAt (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B : C}
-    (k : X → Prog P (ctx (Γ₁ ++ Γ₂)) B) :
-    run R (caseAt X Γ₁ Γ₂ k) =
-      Register.case (((split Γ₁ (reg C X) Γ₂).hom ▷ R.State) ≫
-          (α_ (ctx Γ₁) (reg C X ⊗ ctx Γ₂) R.State).hom ≫
-          (ctx Γ₁ ◁ (α_ (reg C X) (ctx Γ₂) R.State).hom))
-        fun x => (α_ (ctx Γ₁) (ctx Γ₂) R.State).inv ≫ ((join Γ₁ Γ₂).hom ▷ R.State) ≫
-          run R (k x) := by
-  simp [caseAt, run, run_precomp]
-
-@[simp] theorem run_callAt [SymmetricCategory C] (i : P.Port) (Γ : List C) {B : C}
-    (k : Prog P (ctx (P.Out i :: Γ)) B) :
-    run R (callAt i Γ k) =
-      ((β_ (P.In i) (ctx Γ)).hom ▷ R.State) ≫ (α_ (ctx Γ) (P.In i) R.State).hom ≫
-        (ctx Γ ◁ R.step i) ≫ (α_ (ctx Γ) (P.Out i) R.State).inv ≫
-        ((β_ (ctx Γ) (P.Out i)).hom ▷ R.State) ≫ run R k := by
-  simp [callAt, run, run_precomp]
-
-end run
-
-/-! ## Case distinctions
-
-A `when` compiles to Lean's `if` between programs. Unfolding a combinator would turn the `if` into a
-`match` on it; these push the combinators through the `if` instead, so that a branch is taken as soon
-as its condition is known. -/
-
-section ite
-
-variable (c : Prop) [Decidable c]
-
-theorem precomp_ite {A' A B : C} (m : A' ⟶ A) (p q : Prog P A B) :
-    (if c then p else q).precomp m = if c then p.precomp m else q.precomp m := by
-  split_ifs <;> rfl
-
-theorem comp_ite {A B D : C} (p q : Prog P A B) (r : Prog P B D) :
-    (if c then p else q).comp r = if c then p.comp r else q.comp r := by
-  split_ifs <;> rfl
-
-theorem subst_ite {Q : Interface C} {T : C} (σ : ∀ j, Prog P (Q.In j ⊗ T) (Q.Out j ⊗ T)) {A B : C}
-    (p q : Prog Q A B) : subst σ (if c then p else q) = if c then subst σ p else subst σ q := by
-  split_ifs <;> rfl
-
-theorem eval_ite {A B : C} (p q : Prog (Interface.empty (C := C)) A B) :
-    (if c then p else q).eval = if c then p.eval else q.eval := by
-  split_ifs <;> rfl
-
-theorem run_ite (R : Resource P) {A B : C} (p q : Prog P A B) :
-    run R (if c then p else q) = if c then run R p else run R q := by
-  split_ifs <;> rfl
-
-end ite
 
 end ACLang

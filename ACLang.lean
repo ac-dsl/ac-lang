@@ -50,19 +50,19 @@ converter sees them), `Resource`, `Converter`, `Dispatch` (classical or quantum)
 | `ACLang.Adaptive.Elab.Claim` | claims against adaptive, static and UC corruption; watched resources; `ideal for X` |
 | `ACLang.Adaptive.Elab.Pipeline` | composing adaptive claims |
 -/
-import ACLang.Target.Context
+import ACLang.Target.Context.Basic
 import ACLang.Target.Registers
 import ACLang.Target.Sample
 import ACLang.Target.Classical
-import ACLang.Target.Eff
+import ACLang.Target.Eff.Defs
 import ACLang.Target.Scheme
-import ACLang.Target.Pow
+import ACLang.Target.Pow.Basic
 import ACLang.Target.Compose
-import ACLang.Target.Simulate
+import ACLang.Target.Simulate.Basic
 import ACLang.Quantum.Hybrid
 import ACLang.Adaptive.Transparent
 import ACLang.Adaptive.Corrupt
-import ACLang.Adaptive.Regroup
+import ACLang.Adaptive.Regroup.Basic
 import ACLang.Adaptive.Takeover
 import ACLang.Adaptive.Compose
 import ACLang.Commands
