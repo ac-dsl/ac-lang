@@ -17,6 +17,7 @@ has the instances it uses.
 | `ACLang.Target.Compose` | retargeting availability along an adapter: what joins two claims in a pipeline |
 | `ACLang.Target.Corrupt` | corruptible parties after HLM §3: the corruption port, passive leaks, active takeover; the ideal world at a party |
 | `ACLang.Target.Simulate` | a classical converter is equivalent to a stack, from an equation between Lean code (`Handler.equiv_comp`) |
+| `ACLang.Target.Regroup` | converters side by side, each on part of its ports: pulled out of the regrouping (`Unzips.slide`) |
 | `ACLang.Target.Takeover` | active corruption, justified: answering with `default` is equivalent to letting the adversary program the answers |
 -/
 import ACLang.Target.Context
@@ -27,6 +28,7 @@ import ACLang.Target.Eff
 import ACLang.Target.Compose
 import ACLang.Target.Corrupt
 import ACLang.Target.Simulate
+import ACLang.Target.Regroup
 import ACLang.Target.Takeover
 import ACLang.Syntax
 import ACLang.Read

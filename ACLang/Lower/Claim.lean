@@ -260,6 +260,10 @@ structure Watched where
   corrupt : Array (Name × View)
   /-- The patterns selecting the parts of its adversarial interface. -/
   epats : Array Term
+  /-- The programmed reading of its watched faces, if one is actively corrupted, from `π.takeover`:
+  the programs, the system, and the statement and proof that its layer is the default one with
+  `π.takeover` on top. -/
+  programmed : Option (Term → CommandElabM (Term × Term × Term × TSyntax `tactic)) := none
 deriving Inhabited
 
 /-- The resource `n : t`, watched at the parties `modeOf` makes corruptible (`true`: actively). -/
@@ -276,6 +280,8 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
   if cIdx.isEmpty then
     return { world, H, E, L := none, eve := .sum #[(n, eFace)], corrupt := #[], epats := #[x] }
   let mut κs : Array Term := #[]
+  let mut κPs : Array Term := #[]
+  let mut tps : Array TParty := #[]
   let mut watchViews : Array (Name × View) := #[]
   let mut watchIfaces : Array Term := #[]
   let mut corrupt : Array (Name × View) := #[]
@@ -283,7 +289,9 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
     let f := faces[ip]
     let TP ← refTo (tc ++ f.name) tArgs
     let some active := modeOf f.name
-      | κs := κs.push (← `(AC.Converter.id ($TP).iface)); continue
+      | let u ← `(())
+        κs := κs.push (← `(AC.Converter.id ($TP).iface)); κPs := κPs.push κs.back!
+        tps := tps.push { face := TP, active := none, dflt := u, adv := u, label := u }; continue
     let tLeaves ← (View.face tc f.name f.questions TP).leaves
     -- the watched face: the record, and the party's questions asked in its name
     let logTy ← `(List (ACLang.Event $TP))
@@ -301,8 +309,13 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
     let mode ← if active then `(ACLang.Mode.active) else `(ACLang.Mode.passive)
     let seen ← if uc then `(false) else
       `(@decide ($(Syntax.mkStrLit f.name.toString) ∉ $(mkIdent `X)) (Classical.dec _))
+    let dflt ← dfltFor TP tLeaves
     κs := κs.push (← `(ACLang.CIface.Handler.conv (pure (false, [], ()))
-      (ACLang.CIface.watched $TP $mode $(← dfltFor TP tLeaves) $seen)))
+      (ACLang.CIface.watched $TP $mode $dflt $seen)))
+    κPs := κPs.push (← if active then `(ACLang.CIface.Handler.conv (pure (false, [], none, ()))
+        (ACLang.CIface.watchedProgrammed $TP $mode $dflt $seen)) else pure κs.back!)
+    let label := Syntax.mkStrLit f.name.toString
+    tps := tps.push { face := TP, active := some active, dflt, adv := watchI, label }
   let Wc ← nestR (← cIdx.mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
     (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let L ← nestR watchIfaces (fun a b => `($a ⊕ᵢ $b)) (← `(()))
@@ -315,9 +328,26 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
   let κ ← `(AC.Converter.comp (AC.Converter.relay $split) (AC.Converter.comp $par (AC.Converter.relay
       ({ f := fun $fAlts:matchAlt*, hIn := fun $pAlts:matchAlt*, hOut := fun $pAlts:matchAlt* } :
         AC.Relabel _ (($H ⊕ᵢ $Wc) ⊕ᵢ $L)))))
+  -- the programmed reading: the active faces programmed, the programs beside the watched faces
+  let programmed := if !tps.any (·.active == some true) then none else some fun takeover => do
+    let M ← model
+    let Pr ← programsOf M tps
+    let parP ← nestR κPs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
+    let PP ← nestR (← tps.mapM fun p => match p.active with
+        | some true => `((ACLang.CIface.sum (ACLang.CIface.sum (ACLang.CIface.sum $(p.face)
+            ACLang.CIface.corruption) (ACLang.CIface.program $(p.face))) (ACLang.CIface.watch $(p.face))).iface)
+        | some false => `((ACLang.CIface.sum (ACLang.CIface.sum $(p.face) ACLang.CIface.corruption)
+            (ACLang.CIface.watch $(p.face))).iface)
+        | none => `(($(p.face)).iface)) (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+    let κP ← `(AC.Converter.comp (AC.Converter.relay $split) (AC.Converter.comp $parP (AC.Converter.relay
+        $(← relabelOf PP (← `(($H ⊕ᵢ $Wc) ⊕ᵢ ($Pr ⊕ᵢ $L))) (← regroupP tps x) x))))
+    let world' ← `(AC.Converter.comp (AC.Converter.realWorld $world $κP)
+      (AC.Converter.parR _ (AC.Converter.relay (AC.Relabel.assoc $Pr $L $E))))
+    let pf ← layerProof M tps (← `(ACLang.watchedProgrammed_equiv _ _ _)) L x
+    return (Pr, world', ← `($κP ≈ AC.Converter.comp $κ (AC.Converter.act $takeover $L)), pf)
   return {
-    world := ← `(AC.Converter.comp (AC.Converter.comp $world (AC.Converter.parL $κ $E))
-      (AC.Converter.relay (AC.Relabel.assoc _ _ _)))
+    world := ← `(AC.Converter.realWorld $world $κ)
+    programmed
     H := ← `($H ⊕ᵢ $Wc), E := ← `($L ⊕ᵢ $E), L := some L
     eve := .sum #[(n, .sum #[(`_watch, .sum watchViews), (`_eve, eFace)])]
     corrupt
@@ -487,11 +517,11 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   let ℓ ← refTo (protoC ++ `label)
   let ideal ← refTo (ns ++ N ++ `ideal) Xarg
   let real ← refTo (ns ++ N ++ `real) Xarg
+  let dec (t : Term) : CommandElabM Term := `(fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $t)
   let stmt ← if uc then
       `(AC.UCAdaptiveConstructs (C := $(← model)) $ℓ $Zs $real $ideal $βR $βF $σ $εa $εs)
     else
       let model ← if adv.isOfKind ``AcSpec.advStatic then `(AC.AdvModel.Static) else `(AC.AdvModel.Adaptive)
-      let dec (t : Term) : CommandElabM Term := `(fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $t)
       `(AC.AdvConstructs (C := $(← ACLang.Elab.model)) (ER := fun _ => $ER) (EF := fun _ => $EF)
         ($model $ℓ $Zs) $ℓ (fun $Xi => $real) (fun $Xi => $ideal) (fun _ => $βR) (fun _ => $βF)
         $(← dec σ) $(← dec εa) $(← dec εs))
@@ -500,6 +530,51 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
     noncomputable def $(mkIdent (N ++ `statement)) : Prop := $stmt))
   let kind := if uc || adv.isOfKind ``AcSpec.advStatic then ClaimKind.other else .adaptive protoC
   modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp, kind))
+  -- the programmed reading: secure as soon as the claim is
+  if let (.adaptive _, some prog) := (kind, wT.programmed) then
+    let takeover ← refTo (protoC ++ `takeover)
+    let (Pr, idealP, stmtI, pfI) ← prog takeover
+    let M ← model
+    emit (← `(command|
+      /-- The ideal world, read programmed: the simulator programs the answers of an actively
+      corrupted party. -/
+      noncomputable def $(mkIdent (N ++ `idealProgrammed)) $Xb* :
+          AC.Converter (C := $M) AC.Interface.empty ($HF ⊕ᵢ ($Pr ⊕ᵢ $EF)) := $idealP))
+    emit (← `(command|
+      /-- The ideal world's layer, programmed, is the default one with the takeover on top. -/
+      theorem $(mkIdent (N ++ `idealProgrammed_equiv)) $Xb* : $stmtI := by $pfI:tactic))
+    emit (← `(command|
+      /-- The real world, read programmed: the adversary programs the answers of an actively corrupted
+      party. -/
+      noncomputable def $(mkIdent (N ++ `realProgrammed)) $Xb* :
+          AC.Converter (C := $M) AC.Interface.empty ($HF ⊕ᵢ ($Pr ⊕ᵢ $ER)) :=
+        AC.Converter.comp (AC.Converter.realWorld $(wR.world) $(← refTo (protoC ++ `programmed)))
+          (AC.Converter.parR _ (AC.Converter.relay (AC.Relabel.assoc $Pr $A $(wR.E))))))
+    let realP ← refTo (ns ++ N ++ `realProgrammed)
+    let idealPr ← refTo (ns ++ N ++ `idealProgrammed)
+    let eqI ← refTo (ns ++ N ++ `idealProgrammed_equiv)
+    let pf ← `(ACLang.AdvConstructs.takeover (ACLang.downClosed_downClosure _)
+      $(← refTo (protoC ++ `takeover_transparent)) h
+      (fun $Xi => ACLang.world_takeover _ $(← refTo (protoC ++ `programmed_equiv)) :
+        ∀ $Xi, $realP $Xi ≈ AC.Converter.realWorld ($real) $takeover)
+      (fun $Xi => ACLang.world_takeover _ ($eqI $Xi) :
+        ∀ $Xi, $idealPr $Xi ≈ AC.Converter.realWorld ($ideal) $takeover))
+    let st ← refTo (ns ++ N ++ `statement)
+    let idleP ← `(ACLang.idleBeside $Pr $Zt)
+    let D := mkIdent `D
+    emit (← `(command|
+      /-- **The claim holds in the programmed reading too**: the adversary may program the answers of
+      an actively corrupted party, at the same advantage, the takeover absorbed. -/
+      theorem $(mkIdent (N ++ `programmed)) : $st →
+          AC.AdvConstructs (C := $M) (ER := fun _ => $Pr ⊕ᵢ $ER) (EF := fun _ => $Pr ⊕ᵢ $EF)
+            (AC.AdvModel.Adaptive $ℓ $Zs) $ℓ (fun $Xi => $realP $Xi) (fun $Xi => $idealPr $Xi)
+            (fun _ => AC.Converter.comp (AC.Converter.parR $Pr $βR) $idleP)
+            (fun _ => AC.Converter.comp (AC.Converter.parR $Pr $βF) $idleP)
+            (fun $Xi => AC.Converter.parR $Pr ($(← dec σ) $Xi))
+            (fun $Xi $D => $(← dec εa) $Xi (AC.Converter.comp (AC.Converter.comp
+              (AC.Converter.act $takeover $Zt) (AC.Converter.parR $HF $idleP)) $D))
+            (fun $Xi $D => $(← dec εs) $Xi (AC.Converter.comp (AC.Converter.act $takeover $ER) $D)) :=
+        fun h => $pf))
 
 /-- **Elaborate `claim c : R -[ π, e ]-> T where …`**. -/
 def elabClaim (stx : Syntax) : CommandElabM Unit := do

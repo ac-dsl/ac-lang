@@ -94,7 +94,11 @@ theorem CIface.Handler.conv_transparent {O : CIface C} {Ts : List (RegTy C)}
   within_readVals _ fun x => Eff.within_toProg _ (Set.empty_subset _) (hh j x.1 x.2)
     fun _ _ hs => hs
 
-
+omit [SymmetricCategory C] [Model C] [Classical C] in
+/-- The identity passes every corruption on as it is. -/
+theorem transparent_id {P : Interface C} (ℓP : P.Port → Option ι) :
+    (Converter.id P).Transparent ℓP ℓP := fun _ =>
+  ⟨by simp, by simp [Prog.Within]⟩
 
 omit [Classical C] in
 /-- Converters side by side, each transparent, are transparent. -/

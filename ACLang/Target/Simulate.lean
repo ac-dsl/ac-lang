@@ -16,6 +16,9 @@ registers. Only the register β-law is used: a register just written holding `x`
 end. So whenever the stack's lower converter is asked a question, its registers hold values just
 written.
 
+**Beside ports passed on** (`CIface.Handler.equiv_beside`): the same, when the upper handler answers
+only some ports and the others pass straight to the lower one.
+
 There is no η-law: reading a register and writing it back is a measurement, not the identity, in the
 quantum model. That is why the simulation runs *from* the single converter *to* the stack, and not
 the other way.
@@ -494,5 +497,192 @@ theorem CIface.Handler.equiv_comp (h : CIface.Handler I O Ts)
   (h.homComp init h₁ i₁ h₂ i₂ f hinit hstep).equiv
 
 end stack
+
+/-! ## A classical converter, against a stack passing some ports on
+
+The same, when the upper converter answers only some of the ports (`O`), and passes the others
+(`A`) straight on to the lower one: `h` answers `A` as the lower handler does, leaving the upper
+one's state alone. -/
+
+section beside
+
+variable {I M O A : CIface C} {Ts T₁ T₂ : List (RegTy C)}
+
+/-- The left ports of a sum. -/
+@[reducible] def CIface.inlRelabel (M A : CIface C) : Relabel (M.sum A).iface M.iface where
+  f := Sum.inl
+  hIn _ := rfl
+  hOut _ := rfl
+
+/-- **A classical converter beside ports it passes on**: the core's `parL`, between the classical
+sums and the core's. -/
+@[reducible] def CIface.Handler.beside (A : CIface C) (init : Eff (CIface.empty (C := C)) (Vals T₂))
+    (h : CIface.Handler M O T₂) : Converter (M.sum A).iface (O.sum A).iface :=
+  (Converter.relay (CIface.sumRelabel M A)).comp
+    (((h.conv init).parL A.iface).comp (Converter.relay (CIface.sumRelabel' O A)))
+
+/-- The same, as one converter: what the simulation is proved against. -/
+@[reducible] def CIface.Handler.besideRaw (A : CIface C) (init : Eff (CIface.empty (C := C)) (Vals T₂))
+    (h : CIface.Handler M O T₂) : Converter (M.sum A).iface (O.sum A).iface where
+  State := ctx (regs T₂)
+  init := (h.conv init).init
+  answer
+    | .inl j => (h.answer j).rename (CIface.inlRelabel M A)
+    | .inr a => Prog.pass (P := (M.sum A).iface) (.inr a) _
+
+/-- A handler's left ports. -/
+@[reducible] def CIface.Handler.restrictL (h : CIface.Handler I (M.sum A) T₁) : CIface.Handler I M T₁ :=
+  fun j => h (.inl j)
+
+/-- A converter on a sum, seen through its left ports: the converter of its left ports. -/
+def restrictAttachIso (h₁ : CIface.Handler I (M.sum A) T₁) (i₁ : Eff (CIface.empty (C := C)) (Vals T₁))
+    (R : Resource I.iface) :
+    Resource.Iso ((attach (h₁.conv i₁) R).restrict (CIface.inlRelabel M A))
+      (attach (h₁.restrictL.conv i₁) R) where
+  e := Iso.refl _
+  init := Category.comp_id _
+  step j := by simp [attach]; rfl
+
+/-- At a port the upper handler answers: the stack of the two handlers, the lower one seen through
+those ports. -/
+theorem beside_inl (h₁ : CIface.Handler I (M.sum A) T₁) (i₁ : Eff (CIface.empty (C := C)) (Vals T₁))
+    (h₂ : CIface.Handler M O T₂) (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) (R : Resource I.iface)
+    (j : O.Port) :
+    run R (((h₁.conv i₁).comp (h₂.besideRaw A i₂)).answer (.inl j)) =
+      run R (((h₁.restrictL.conv i₁).comp (h₂.conv i₂)).answer j) := by
+  rw [run_comp_answer, run_comp_answer]
+  simp only [CIface.Handler.besideRaw, run_rename]
+  rw [run_iso' (restrictAttachIso h₁ i₁ R)]
+  simp [restrictAttachIso]
+
+/-- At a port passed on: the lower handler answers, the upper one's state, just written, waiting
+beside. -/
+theorem beside_inr (h : CIface.Handler I (O.sum A) Ts) (h₁ : CIface.Handler I (M.sum A) T₁)
+    (i₁ : Eff (CIface.empty (C := C)) (Vals T₁))
+    (h₂ : CIface.Handler M O T₂) (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) (R : Resource I.iface)
+    (f : Vals Ts → Vals T₂ × Vals T₁) (a : A.Port)
+    (hr : ∀ q v, (fun y => (y.1, f y.2)) <$> h (.inr a) q v =
+      (fun r => (r.1, ((f v).1, r.2))) <$> h₁ (.inr a) q (f v).2) :
+    run R (h.answer (.inr a)) ≫ ((reg C (A.A a) ◁ stackMap f) ▷ R.State) =
+      ((reg C (A.Q a) ◁ stackMap f) ▷ R.State) ≫
+        run R (((h₁.conv i₁).comp (h₂.besideRaw A i₂)).answer (.inr a)) := by
+  have hK : ∀ x : Vals (RegTy.of (A.Q a) :: Ts),
+      (h (.inr a) x.1 x.2).toProg (Γ := []) (fun y => Prog.ret (writeAnswer (y.1, f y.2))) =
+        (h₁ (.inr a) x.1 (f x.2).2).toProg fun r => Prog.ret (writeAnswer (r.1, ((f x.2).1, r.2))) :=
+    fun x => by
+      have := congrArg (fun c => c.toProg (Γ := []) fun r => Prog.ret (writeAnswer r)) (hr x.1 x.2)
+      simpa only [Eff.toProg_map] using this
+  rw [run_answer_stackMap, run_comp_answer]
+  simp only [CIface.Handler.besideRaw, run_pass, hK]
+  -- the bystander: the upper converter's state, carried past, waits on the right
+  rw [show ∀ {S' : C} (f' : reg C (A.Q a) ⊗ S' ⟶ reg C (A.A a) ⊗ S'),
+      ((β_ (reg C (A.Q a)) (ctx (regs T₂))).hom ▷ S') ≫ (α_ _ _ _).hom ≫ (ctx (regs T₂) ◁ f') ≫
+        (α_ _ _ _).inv ≫ ((β_ (reg C (A.A a)) (ctx (regs T₂))).inv ▷ S') =
+      (α_ _ _ _).hom ≫ (reg C (A.Q a) ◁ (β_ S' (ctx (regs T₂))).inv) ≫ (α_ _ _ _).inv ≫
+        (f' ▷ ctx (regs T₂)) ≫ (α_ _ _ _).hom ≫ (reg C (A.A a) ◁ (β_ S' (ctx (regs T₂))).hom) ≫
+        (α_ _ _ _).inv from fun f' => by simp only [bystander_conj_assoc]; simp]
+  simp only [CIface.Handler.answer, readVals, run, run_precomp, Register.case_whiskerRight,
+    comp_whiskerRight, Category.assoc, Register.comp_case,
+    Register.case_comp]
+  -- the state map works on the right of the question, so it can be done in every branch
+  conv_rhs =>
+    enter [1]
+    equals (((λ_ (ctx (regs (RegTy.of (A.Q a) :: Ts)))).inv ▷ R.State) ≫
+        (α_ (𝟙_ C) (reg C (A.Q a) ⊗ ctx (regs Ts)) R.State).hom ≫
+        (𝟙_ C ◁ (α_ (reg C (A.Q a)) (ctx (regs Ts)) R.State).hom)) ≫
+        (𝟙_ C ◁ (reg C (A.Q a) ◁ ((stackMap f ▷ R.State) ≫ (α_ _ _ _).hom ≫
+          (β_ (ctx (regs T₁) ⊗ R.State) (ctx (regs T₂))).inv))) =>
+      monoidal
+  rw [Register.case_right]
+  congr 1
+  funext x
+  rw [id_whiskerLeft, reassoc_of% (show (α_ (𝟙_ C) (ctx (regs Ts)) R.State).inv ≫
+    ((λ_ _).hom ▷ R.State) = (λ_ _).hom by monoidal)]
+  simp only [Category.assoc]
+  refine congrArg ((λ_ _).hom ≫ ·) ?_
+  rw [stackMap, ← run_readVals_ret R]
+  refine (run_readVals_comp R Ts fun v => ?_).symm
+  simp only [run_ret]
+  -- the upper state's registers, written, wait on the right while the lower handler runs
+  have hpre : (writePair (f v) ▷ R.State) ≫ (α_ (ctx (regs T₂)) (ctx (regs T₁)) R.State).hom ≫
+      (β_ (ctx (regs T₁) ⊗ R.State) (ctx (regs T₂))).inv ≫ (λ_ _).inv ≫ (α_ _ _ _).inv ≫
+      ((α_ (𝟙_ C) (ctx (regs T₁)) R.State).inv ▷ ctx (regs T₂)) ≫
+      ((λ_ (ctx (regs T₁))).hom ▷ R.State ▷ ctx (regs T₂)) =
+      (ρ_ _).inv ≫ ((writeVals T₁ (f v).2 ▷ R.State) ⊗ₘ writeVals T₂ (f v).1) := by
+    simp only [writePair, tensorHom_def, comp_whiskerRight, Category.assoc]
+    rw [← comp_whiskerRight_assoc (writeVals T₂ _ ▷ 𝟙_ C), ← whisker_exchange, comp_whiskerRight_assoc,
+      associator_naturality_left_assoc, BraidedCategory.braiding_inv_naturality_left_assoc,
+      braiding_inv_tensorUnit_right]
+    monoidal
+  simp only [reassoc_of% hpre]
+  rw [tensorHom_def'_assoc, ← comp_whiskerRight_assoc, writeVals_run_readVals, whisker_exchange_assoc,
+    whiskerRight_id]
+  simp only [Category.assoc, Iso.inv_hom_id_assoc]
+  refine run_toProg_comp R _ fun r => ?_
+  simp only [run_ret, writeVals, writeAnswer, writePair, comp_whiskerRight, Category.assoc]
+  rw [whisker_exchange_assoc, associator_naturality_right_assoc, ← whiskerLeft_comp_assoc,
+    BraidedCategory.braiding_naturality_right, braiding_tensorUnit_right, tensorHom_def' (writeVals T₂ _)]
+  simp only [tensorHom_def]
+  monoidal
+
+/-- **A classical converter, simulated by a stack passing some ports on.** -/
+def CIface.Handler.homBeside (h : CIface.Handler I (O.sum A) Ts)
+    (init : Eff (CIface.empty (C := C)) (Vals Ts)) (h₁ : CIface.Handler I (M.sum A) T₁)
+    (i₁ : Eff (CIface.empty (C := C)) (Vals T₁)) (h₂ : CIface.Handler M O T₂)
+    (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) (f : Vals Ts → Vals T₂ × Vals T₁)
+    (hinit : f <$> init = (do let v₁ ← i₁; let v₂ ← i₂; pure (v₂, v₁)))
+    (hl : ∀ j q v, (fun y => (y.1, f y.2)) <$> h (.inl j) q v =
+      (fun r => (r.1.1, (r.1.2, r.2))) <$> (h₂ j q (f v).1).interp h₁.restrictL (f v).2)
+    (hr : ∀ a q v, (fun y => (y.1, f y.2)) <$> h (.inr a) q v =
+      (fun r => (r.1, ((f v).1, r.2))) <$> h₁ (.inr a) q (f v).2) :
+    Converter.Hom (h.conv init) ((h₁.conv i₁).comp (h₂.besideRaw A i₂)) where
+  h := stackMap f
+  init := init_stackMap init i₁ i₂ f hinit
+  answer R
+    | .inl j => by
+      rw [beside_inl]
+      exact (CIface.Handler.homComp h.restrictL init h₁.restrictL i₁ h₂ i₂ f hinit hl).answer R j
+    | .inr a => beside_inr h h₁ i₁ h₂ i₂ R f a (hr a)
+
+/-- Asking the left ports of a sum is asking the left half, renamed. -/
+theorem rename_inl {X Y : C} (p : Prog M.iface X Y) :
+    p.rename (CIface.inlRelabel M A) = (p.embedL (P' := A.iface)).rename (CIface.sumRelabel M A) := by
+  induction p with
+  | ret f => rfl
+  | call i X pre k ih => simp only [Prog.rename, Prog.embedL, ih]; rfl
+  | case X L Rc f k ih => simp only [Prog.rename, Prog.embedL, ih]
+
+/-- `beside` is the converter beside the passed ports, in the core's sense. -/
+def CIface.Handler.besideHom (h₂ : CIface.Handler M O T₂) (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) :
+    Converter.Hom (h₂.besideRaw A i₂) (h₂.beside A i₂) where
+  h := (λ_ _).inv ≫ (ρ_ _).inv
+  init := by simp [CIface.Handler.besideRaw]; monoidal
+  answer R
+    | .inl j => by
+      rw [run_comp_answer, run_iso' (attachRelayIso _ R), run_comp_answer]
+      simp only [CIface.Handler.besideRaw]
+      rw [rename_inl, run_rename]
+      simp [run, attachRelayIso, CIface.sumRelabel, CIface.sumRelabel']
+      monoidal
+    | .inr a => by
+      rw [run_comp_answer, run_iso' (attachRelayIso _ R), run_comp_answer]
+      simp [CIface.Handler.besideRaw, run, run_pass, attachRelayIso, CIface.sumRelabel, CIface.sumRelabel']
+      monoidal
+
+/-- **A classical converter is equivalent to a stack passing some ports on.** -/
+theorem CIface.Handler.equiv_beside (h : CIface.Handler I (O.sum A) Ts)
+    (init : Eff (CIface.empty (C := C)) (Vals Ts)) (h₁ : CIface.Handler I (M.sum A) T₁)
+    (i₁ : Eff (CIface.empty (C := C)) (Vals T₁)) (h₂ : CIface.Handler M O T₂)
+    (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) (f : Vals Ts → Vals T₂ × Vals T₁)
+    (hinit : f <$> init = (do let v₁ ← i₁; let v₂ ← i₂; pure (v₂, v₁)))
+    (hl : ∀ j q v, (fun y => (y.1, f y.2)) <$> h (.inl j) q v =
+      (fun r => (r.1.1, (r.1.2, r.2))) <$> (h₂ j q (f v).1).interp h₁.restrictL (f v).2)
+    (hr : ∀ a q v, (fun y => (y.1, f y.2)) <$> h (.inr a) q v =
+      (fun r => (r.1, ((f v).1, r.2))) <$> h₁ (.inr a) q (f v).2) :
+    h.conv init ≈ (h₁.conv i₁).comp (h₂.beside A i₂) :=
+  (h.homBeside init h₁ i₁ h₂ i₂ f hinit hl hr).equiv.trans
+    (Converter.Equiv.comp_right _ (h₂.besideHom i₂).equiv)
+
+end beside
 
 end ACLang

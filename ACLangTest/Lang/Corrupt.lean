@@ -106,8 +106,30 @@ example (h₁ : relayC_adaptive.statement M) (h₂ : passC_adaptive.statement M)
     twiceC_secure.statement M :=
   twiceC_secure.proof M h₁ h₂
 
+-- The programmed reading: an actively corrupted party's answers chosen by the adversary instead of
+-- `default`. Every claim against adaptive corruption holds in it too, proved by construction.
+example (h : relayC_adaptive.statement M) := relayC_adaptive.programmed M h
 
+-- A party nobody corrupts, beside one corrupted actively.
+protocol oneC where
+  assumes box : BOX M
+  builds  box : BOX M
+  converter alice at A :=
+    on out.Send m =>
+      box.Send m
+      reply out.Sent
+    corrupted: active
+  converter bob at B :=
+    on out.Receive =>
+      x <- box.Receive
+      reply out.Got x
 
+claim oneC_adaptive : [ box : BOX M ] -[ oneC, 0 ]-> box : BOX M
+  against adaptive { {A} }
+where
+  simulator sim for X := skip
+
+example (h : oneC_adaptive.statement M) := oneC_adaptive.programmed M h
 
 
 -- A party corruptible differently on the two sides of a joint does not compose.
