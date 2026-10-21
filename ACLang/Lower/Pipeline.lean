@@ -238,7 +238,9 @@ end
 def elabClaimPipe (stx : Syntax) : CommandElabM Unit := do
   let N := stx[1]!.getId
   let ns ← getCurrNamespace
-  if stx[8]!.getNumArgs > 0 then throwErrorAt stx[8]! "corruption is not supported yet"
+  if stx[8]!.getNumArgs > 0 then
+    throwErrorAt stx[8]! "a pipeline's adversary is its steps': their adversary structures, \
+      intersected; drop `against`"
   let some (_, pipe) ← findRecorded (pipeExt.getState (← getEnv)) stx[5]!
     | throwErrorAt stx[5]! "`{stx[5]!.getId}` is not a pipeline: a claim over a protocol declares its simulator"
   let bundle ← readRes stx[3]!

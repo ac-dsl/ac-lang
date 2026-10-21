@@ -113,6 +113,19 @@ where
 
 example : Prop := relay_eps.statement M
 
+-- A simulator with a resource of its own: it plays a wire of its own to the adversary.
+claim relay_own : [ wire : WIRE M ] -[ relay, 0 ]-> box : BOX M
+where
+  simulator sim uses [ mine : WIRE M ] :=
+    on out.wire.Read =>
+      w <- mine.Read
+      reply out.wire.Wire w
+    on out.wire.Inject x =>
+      mine.Inject x
+      reply out.wire.Done
+
+example : Prop := relay_own.statement M
+
 -- The same relay, its parties corruptible.
 protocol relayC where
   assumes wire : WIRE M

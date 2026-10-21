@@ -187,6 +187,24 @@ partial def Comp.blocked : Comp → CommandElabM (Term × View × Term)
     let (b, v, Z) ← c.blocked
     return (← `(AC.Converter.pow $b $(⟨n⟩)), v, ← `(AC.Interface.pow $Z $(⟨n⟩)))
 
+/-- A simulator's inside: the target's adversarial face `eve`, whose interface in the core is `E`,
+and the resources it `uses`, whole. It runs them itself: the term makes the simulator generated
+over this inside one over `E` alone, the resources absorbed. -/
+def simInside (E : Term) (eve : View) (uses : Option Syntax) :
+    CommandElabM (View × (Term → CommandElabM Term)) := do
+  let some u := uses | return (eve, pure)
+  let W ← readRes u
+  let inner : View := .sum #[(`_eve, eve), (`_uses, .sum #[(`_h, ← W.view .honest), (`_e, ← W.view .eve)])]
+  let (HW, EW) := (← W.iface `H, ← W.iface `E)
+  let x ← fresh
+  let ws ← W.pats x
+  let pats := #[← `(Sum.inl $x)] ++ (← ws.mapM fun p => `(Sum.inr (Sum.inl $p))) ++
+    (← ws.mapM fun p => `(Sum.inr (Sum.inr $p)))
+  let rel ← relabelId (← `($E ⊕ᵢ ($HW ⊕ᵢ $EW))) (← `(($(← inner.iface)).iface)) pats
+  let world ← W.world
+  return (inner, fun sim => `(AC.Converter.comp (AC.Converter.relay (AC.Relabel.rightUnitorInv $E))
+    (AC.Converter.comp (AC.Converter.parR $E $world) (AC.Converter.comp (AC.Converter.relay $rel) $sim))))
+
 /-- **The adapter**: from what blocks the components to the target's benign outside, each outside
 question forwarded to the components' questions of the same tag. -/
 def genAdapter (N : Name) (inner outer : View) : CommandElabM Unit := do
@@ -476,10 +494,12 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   let outer : View := .sum #[(`_adv, .sum (engines.map (·.1))), (`_eve, wR.eve)]
   let simParams ← if uc then pure #[] else
     pure #[Xb[0]!.raw, (← `(bracketedBinderF| [DecidablePred (· ∈ $Xi)])).raw]
-  genConv (N ++ `sim) wT.eve outer fields handlers simIt (params := simParams) (fill := skip)
+  let (inside, wrap) ← simInside (← `(($(← wT.eve.iface)).iface)) wT.eve
+    (if skip then none else (optGroup simIt[3]!).map (·[1]!))
+  genConv (N ++ `sim) inside outer fields handlers simIt (params := simParams) (fill := skip)
   let outPats := (← advPats.mapM fun p => `(Sum.inl $p)) ++ (← wR.epats.mapM fun p => `(Sum.inr $p))
   let σ ← `(AC.Converter.comp (AC.Converter.relay $(← relabelId EF (← `(($(← wT.eve.iface)).iface))
-      wT.epats)) (AC.Converter.comp $(← refTo (ns ++ N ++ `sim) Xarg)
+      wT.epats)) (AC.Converter.comp $(← wrap (← refTo (ns ++ N ++ `sim) Xarg))
       (AC.Converter.relay $(← relabelId (← `(($(← outer.iface)).iface)) ER outPats))))
   -- nobody attacking: the adversary faces idle; the resources blocked as in any claim
   let (βs, zView, Z) ← R.blockedW modeOf x
@@ -610,7 +630,7 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
   let T : Comp := .leaf tComp[0]!.getId tComp[2]!
   -- the `where` block: the simulator and the reductions
   let simN := N ++ `sim
-  let mut sim := false
+  let mut sim : Option (Term → CommandElabM Term) := none
   let mut reductions : Array (Name × Syntax) := #[]
   for it in stx[13]!.getArgs do
     match it.getKind with
@@ -618,18 +638,20 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
       if (optGroup it[2]!).isSome then throwErrorAt it[2]! "`for X` names an honest set; nobody is \
         corrupted here"
       let skip := it.isOfKind ``AcSpec.simSkip
-      if !skip && (optGroup it[3]!).isSome then throwErrorAt it[3]! "`uses` is not supported yet"
       let it' := if skip then #[] else (it[5]!).getArgs
       let fields := (← readItems (it'.filter fun i => i.isOfKind ``AcSpec.stateDef ||
         i.isOfKind ``AcSpec.stateDraw)).fields
       let handlers := (it'.filter (·.isOfKind ``AcSpec.handler)).map ({ stx := · })
-      genConv simN (← T.view .eve) (← R.view .eve) fields handlers it
-      sim := true
+      let eve ← T.view .eve
+      let (inside, wrap) ← simInside (← `(($(← eve.iface)).iface)) eve
+        (if skip then none else (optGroup it[3]!).map (·[1]!))
+      genConv simN inside (← R.view .eve) fields handlers it
+      sim := some wrap
     | ``AcSpec.redDecl => reductions := reductions.push (it[1]!.getId, it)
     | ``AcSpec.idealDecl => throwErrorAt it "`ideal` names the ideal world of an honest set; nobody \
         is corrupted here"
     | _ => throwErrorAt it "unexpected item"
-  unless sim do throwErrorAt stx "a claim declares its simulator"
+  let some wrap := sim | throwErrorAt stx "a claim declares its simulator"
   -- the worlds
   let ER ← R.iface `E
   let HF ← T.iface `H
@@ -639,7 +661,7 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
   let protoC ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo stx[5]!
   let π ← refTo protoC
   -- the simulator, behind the relay from its classical interface to the pair's
-  let σ ← `(AC.Converter.comp $(← refTo (ns ++ simN))
+  let σ ← `(AC.Converter.comp $(← wrap (← refTo (ns ++ simN)))
       (AC.Converter.relay $(← relabelId (← `(($(← (← R.view .eve).iface)).iface)) ER pats)))
   -- blocking: the components' side by side, adapted to the target's outside; and the target's
   let (βs, zView, Z) ← R.blocked
