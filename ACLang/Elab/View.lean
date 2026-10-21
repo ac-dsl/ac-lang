@@ -138,11 +138,6 @@ partial def faceOfRef (t : Syntax) (sel : Sel) : CommandElabM View := do
     if hs.size == 1 then faceView c hs[0]! args
     else return .sum (← hs.mapM fun f => return (f.name, ← faceView c f args))
 
-/-- A component, `name : R args`: its name and the face of `R` a converter sees. -/
-def compFace (c : Syntax) (sel : Sel) : CommandElabM (Name × View) := do
-  unless c.isOfKind ``AcSpec.comp do throwErrorAt c "a component is written `name : Resource args`"
-  return (c[0]!.getId, ← faceOfRef c[2]! sel)
-
 /-! ## Handlers -/
 
 /-- A handler: its syntax, and the party whose converter declared it. -/

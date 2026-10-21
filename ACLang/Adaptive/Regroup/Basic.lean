@@ -1,8 +1,8 @@
 /-
 # Converters side by side, regrouped: the laws
 
-`K` beside nothing is itself; side by side, regrouped (`Unzips.par`); a converter on part of each block,
-pulled out (`Unzips.slide`).
+A converter beside nothing is itself; side by side, regrouped (`Unzips.par`); a converter on part of
+each block, pulled out (`Unzips.slide`).
 -/
 import ACLang.Adaptive.Regroup.Defs
 import AC.SysQ
@@ -25,11 +25,6 @@ theorem q_relay_sum (m : Relabel P Q) (m' : Relabel P' Q') :
     (Converter.relay (m.sum m')).q = (Converter.relay m).q ⊗ₘ (Converter.relay m').q := by
   rw [tensorHom_def, q_parL_relay, q_parR_relay, q_relay_comp]
   exact q_relay_congr (by rintro (j | j) <;> rfl)
-
-/-- `K` beside `L` is itself. -/
-theorem unzips_parL (K : Converter X Y) (L : Interface C) :
-    Unzips (K.parL L) K L (Relabel.id _) (Relabel.id _) :=
-  Converter.q_eq_q.1 (by simp [Converter.q_comp, q_relay_eq_id])
 
 /-- A converter, beside nothing. -/
 theorem unzips_self (K : Converter X Y) :
