@@ -236,115 +236,175 @@ partial def partyNames (ps : Array Name) : Syntax → Syntax
   | .node i k as => .node i k (as.map (partyNames ps))
   | s => s
 
+/-! ## Watched resources -/
+
+/-- A resource as a claim against adaptive corruption sees it: its faces at the corruptible parties
+watched (`CIface.watched`), each seen when its party is outside the honest set `X`. A resource with
+no such face is as it is. -/
+structure Watched where
+  /-- The system, for the honest set `X` (free in the term). -/
+  world : Term
+  /-- Its honest interface: the resource's, then the watched faces' corruption ports. -/
+  H : Term
+  /-- Its adversarial interface: the watched faces, then the resource's. -/
+  E : Term
+  /-- The watched faces' interface, if any. -/
+  L : Option Term
+  /-- Its adversarial side, as a converter sees it. -/
+  eve : View
+  /-- Each watched face's corruption port, by party. -/
+  corrupt : Array (Name × View)
+  /-- The patterns selecting the parts of its adversarial interface. -/
+  epats : Array Term
+deriving Inhabited
+
+/-- The resource `n : t`, watched at the parties `modeOf` makes corruptible (`true`: actively). -/
+def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool) (x : Ident) :
+    CommandElabM Watched := do
+  let M ← model
+  let (tc, tIt, _, tArgs) ← resRef t
+  let faces := tIt.honest
+  let H ← `(($(← refTo (tc ++ `H) tArgs)).iface)
+  let E ← `(($(← refTo (tc ++ `E) tArgs)).iface)
+  let eFace ← faceOfRef t .eve
+  let world ← refTo tc tArgs
+  let cIdx := (Array.range faces.size).filter fun i => (modeOf (faces[i]!.name)).isSome
+  if cIdx.isEmpty then
+    return { world, H, E, L := none, eve := .sum #[(n, eFace)], corrupt := #[], epats := #[x] }
+  let mut κs : Array Term := #[]
+  let mut watchViews : Array (Name × View) := #[]
+  let mut watchIfaces : Array Term := #[]
+  let mut corrupt : Array (Name × View) := #[]
+  for h : ip in [0:faces.size] do
+    let f := faces[ip]
+    let TP ← refTo (tc ++ f.name) tArgs
+    let some active := modeOf f.name
+      | κs := κs.push (← `(AC.Converter.id ($TP).iface)); continue
+    let tLeaves ← (View.face tc f.name f.questions TP).leaves
+    -- the watched face: the record, and the party's questions asked in its name
+    let logTy ← `(List (ACLang.Event $TP))
+    let leak : Question := { tag := `Leak, payload := none, reply := `Log, answer := some logTy, ref := .missing }
+    let ws ← tLeaves.mapM fun l => do
+      return Leaf.mk [l.q.tag] { l.q with answer := some (← `(Option $(← payloadType l.q.answer))) }
+        (← `(ACLang.AdvPort.inside $(l.port)))
+    let watchI ← `(ACLang.CIface.watch $TP)
+    watchViews := watchViews.push (f.name,
+      .raw (#[Leaf.mk [`Leak] leak (← `(ACLang.AdvPort.leak))] ++ ws) watchI)
+    watchIfaces := watchIfaces.push (← `(($watchI).iface))
+    let corrQ : Question := { tag := `Corrupt, payload := none, reply := `Corrupted, answer := none, ref := .missing }
+    corrupt := corrupt.push (f.name,
+      .raw #[Leaf.mk [`Corrupt] corrQ (← `(()))] (← `(ACLang.CIface.corruption (C := $M))))
+    let mode ← if active then `(ACLang.Mode.active) else `(ACLang.Mode.passive)
+    let seen ← if uc then `(false) else
+      `(@decide ($(Syntax.mkStrLit f.name.toString) ∉ $(mkIdent `X)) (Classical.dec _))
+    κs := κs.push (← `(ACLang.CIface.Handler.conv (pure (false, [], ()))
+      (ACLang.CIface.watched $TP $mode $(← dfltFor TP tLeaves) $seen)))
+  let Wc ← nestR (← cIdx.mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
+    (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let L ← nestR watchIfaces (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  -- the faces split apart, each watched or passed on, regrouped: honest, corruption, watched
+  let tParts ← faces.mapM fun f => do `(($(← refTo (tc ++ f.name) tArgs)).iface)
+  let split ← relabelId H (← nestR tParts (fun a b => `($a ⊕ᵢ $b)) (← `(())))
+    (← (Array.range faces.size).mapM fun ip => injTerm faces.size ip x)
+  let (fAlts, pAlts) ← regroup faces.size cIdx x
+  let par ← nestR κs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
+  let κ ← `(AC.Converter.comp (AC.Converter.relay $split) (AC.Converter.comp $par (AC.Converter.relay
+      ({ f := fun $fAlts:matchAlt*, hIn := fun $pAlts:matchAlt*, hOut := fun $pAlts:matchAlt* } :
+        AC.Relabel _ (($H ⊕ᵢ $Wc) ⊕ᵢ $L)))))
+  return {
+    world := ← `(AC.Converter.comp (AC.Converter.comp $world (AC.Converter.parL $κ $E))
+      (AC.Converter.relay (AC.Relabel.assoc _ _ _)))
+    H := ← `($H ⊕ᵢ $Wc), E := ← `($L ⊕ᵢ $E), L := some L
+    eve := .sum #[(n, .sum #[(`_watch, .sum watchViews), (`_eve, eFace)])]
+    corrupt
+    epats := (← (Array.range cIdx.size).mapM fun ic => do `(Sum.inl $(← injTerm cIdx.size ic x)))
+      |>.push (← `(Sum.inr $x)) }
+
+/-- A bundle, each component watched; nested as written. -/
+partial def Comp.watched (modeOf : Name → Option Bool) (uc : Bool) (x : Ident) :
+    Comp → CommandElabM Watched
+  | .leaf n t => watchLeaf n t modeOf uc x
+  | .group ps => do
+    let ws ← ps.mapM (·.watched modeOf uc x)
+    let nest (f : Watched → Term) (g : Term → Term → CommandElabM Term) := do
+      nestR (ws.map f) g (← `(()))
+    let mut epats := #[]
+    for h : k in [0:ws.size] do
+      for p in ws[k].epats do epats := epats.push (← injTerm ws.size k p)
+    return { world := ← nest (·.world) fun a b => `(AC.Converter.pair $a $b)
+             H := ← nest (·.H) fun a b => `($a ⊕ᵢ $b), E := ← nest (·.E) fun a b => `($a ⊕ᵢ $b)
+             L := none, eve := .sum (ws.map fun w => (`_part, w.eve))
+             corrupt := ws.foldl (· ++ ·.corrupt) #[], epats }
+
+/-- What blocks a bundle, its components watched: each watched face idle beside the component's
+blocking converter. -/
+partial def Comp.blockedW (modeOf : Name → Option Bool) (x : Ident) :
+    Comp → CommandElabM (Term × View × Term)
+  | .leaf n t => do
+    let (b, v) ← blockingFor t
+    let Z ← `(($(← v.iface)).iface)
+    let b ← match (← watchLeaf n t modeOf false x).L with
+      | some L => `(AC.Converter.comp (AC.Converter.par (ACLang.idle $L) $b)
+          (AC.Converter.relay (AC.Relabel.leftUnitor $Z)))
+      | none => pure b
+    return (b, .sum #[(n, v)], Z)
+  | .group ps => do
+    let bs ← ps.mapM (·.blockedW modeOf x)
+    return (← nestR (bs.map (·.1)) (fun a b => `(AC.Converter.par $a $b)) (← `(())),
+      .sum (bs.map fun b => (`_part, b.2.1)),
+      ← nestR (bs.map (·.2.2)) (fun a b => `($a ⊕ᵢ $b)) (← `(())))
+
 /-- **Elaborate `claim c : R -[ π, e ]-> T against … where …`**: a construction against an
 adversary model (`AC.AdvConstructs`, or `AC.UCAdaptiveConstructs` for `uc`).
 
-* the real world is the corruptible protocol's (`AC.Converter.realWorld`), the same for every
-  honest set;
-* the ideal world for the honest set `X` is the target, each corruptible party's face watched
-  (`CIface.watched`), and seen when the party is outside `X`;
-* the simulator, for `X`, plays each corruptible party's adversary face and the assumed resources'
-  adversarial faces, from the watched faces and the target's adversarial face;
+* every resource is watched at the corruptible parties (`Comp.watched`): what the protocol assumes,
+  in the real world, as what it builds, in the ideal world — so that one claim's ideal world is the
+  next one's assumption, and claims compose as they are (HLM Lemma 3);
+* the real world, for the honest set `X`, is the corruptible protocol on the watched resources
+  (`AC.Converter.realWorld`);
+* the simulator, for `X`, plays the parties' engines' leaks and the assumed resources' adversarial
+  sides, from the target's;
 * nobody attacking, the adversary faces are idle (`ACLang.idle`). -/
 def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Unit := do
   let N := stx[1]!.getId
   let ns ← getCurrNamespace
-  let M ← model
   let adv := (stx[10]!)[1]!
   let uc := adv.isOfKind ``AcSpec.advUC
   let protoC ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo stx[5]!
   let some info := (protocolExt.getState (← getEnv)).find? protoC
     | throwErrorAt stx[5]! "`{protoC}` is not a protocol"
   if info.corrupt.isEmpty then throwErrorAt adv "`{protoC}` has no corruptible party"
-  let partyT := mkIdent `String
-  let (tc, tIt, _, tArgs) ← resRef tComp[2]!
-  let parties := tIt.honest
+  let modeOf (p : Name) : Option Bool := (info.corrupt.find? (·.1 == p)).map (·.2.1)
   let tName := tComp[0]!.getId
+  let ps := (← resRef tComp[2]!).2.1.honest.map (·.name)
   let x ← fresh
-  -- the honest side: the target's honest ports, then the corruption ports
-  let HT ← `(($(← refTo (tc ++ `H) tArgs)).iface)
-  let ET ← `(($(← refTo (tc ++ `E) tArgs)).iface)
-  let Wc ← nestR (← info.corrupt.mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
-    (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let HF ← `($HT ⊕ᵢ $Wc)
-  -- each corruptible party: its index, the target's face there, the real adversary face, the watch
-  let mut cIdx : Array Nat := #[]
-  let mut watchViews : Array (Name × View) := #[]
-  let mut advViews : Array (Name × View) := #[]
-  let mut watchIfaces : Array Term := #[]
-  let mut advIfaces : Array Term := #[]
-  let mut κs : Array Term := #[]
-  let mut corrViews : Array (Name × View) := #[]
-  for h : ip in [0:parties.size] do
-    let f := parties[ip]
-    let TP ← refTo (tc ++ f.name) tArgs
-    let some (_, active, cn) := info.corrupt.find? (·.1 == f.name)
-      | κs := κs.push (← `(AC.Converter.id ($TP).iface)); continue
-    cIdx := cIdx.push ip
-    let tLeaves ← (View.face tc f.name f.questions TP).leaves
-    let opt (t : Option Term) : CommandElabM (Option Term) := do
-      return some (← `(Option $(← payloadType t)))
-    -- the watched face: the record, and the party's questions asked in its name
-    let logTy ← `(List (ACLang.Event $TP))
-    let leak : Question :=
-      { tag := `Leak, payload := none, reply := `Log, answer := some logTy, ref := .missing }
-    let ws ← tLeaves.mapM fun l => do
-      return Leaf.mk [l.q.tag] { l.q with answer := ← opt l.q.answer }
-        (← `(ACLang.AdvPort.inside $(l.port)))
-    let watchI ← `(ACLang.CIface.watch $TP)
-    let leakLeaf := Leaf.mk [`Leak] leak (← `(ACLang.AdvPort.leak))
-    watchViews := watchViews.push (f.name, .raw (#[leakLeaf] ++ ws) watchI)
-    watchIfaces := watchIfaces.push (← `(($watchI).iface))
-    -- the real adversary face: the leak, and the party's inside
-    let hP ← refTo (protoC ++ cn ++ `handler)
-    let advI ← `(ACLang.CIface.Handler.advOf $hP)
-    let inner : View := .sum (← info.comps.filterMapM fun (n, t) => do
-      let (c, it, _, args) ← resRef t
-      match it.honest.find? (·.name == f.name) with
-      | some fc => return some (n, View.face c f.name fc.questions (← refTo (c ++ f.name) args))
-      | none => return none)
-    let as ← (← inner.leaves).mapM fun l => do
-      return Leaf.mk l.path { l.q with answer := ← opt l.q.answer }
-        (← `(ACLang.AdvPort.inside $(l.port)))
-    let leakTy ← `((($advI).A ACLang.AdvPort.leak))
-    let leakR : Question := { leak with answer := some leakTy }
-    let leakLeafR := Leaf.mk [`Leak] leakR (← `(ACLang.AdvPort.leak))
-    advViews := advViews.push (f.name, .raw (#[leakLeafR] ++ as) advI)
-    let corrQ : Question :=
-      { tag := `Corrupt, payload := none, reply := `Corrupted, answer := none, ref := .missing }
-    corrViews := corrViews.push (f.name,
-      .raw #[Leaf.mk [`Corrupt] corrQ (← `(()))] (← `(ACLang.CIface.corruption (C := $M))))
-    advIfaces := advIfaces.push (← `(($advI).iface))
-    let mode ← if active then `(ACLang.Mode.active) else `(ACLang.Mode.passive)
-    let dflt ← dfltFor TP tLeaves
-    let seen ← if uc then `(false) else
-      `(@decide ($(Syntax.mkStrLit f.name.toString) ∉ $(mkIdent `X)) (Classical.dec _))
-    κs := κs.push (← `(ACLang.CIface.Handler.conv (pure (false, [], ()))
-      (ACLang.CIface.watched $TP $mode $dflt $seen)))
-  let L ← nestR watchIfaces (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let A ← nestR advIfaces (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let ER ← `($A ⊕ᵢ $(← R.iface `E))
-  let EF ← `($L ⊕ᵢ $ET)
+  let wT ← watchLeaf tName tComp[2]! modeOf uc x
+  let wR ← R.watched modeOf uc x
+  -- the parties' engines: each one's leak
+  let leakQ (ty : Term) : Question := { tag := `Leak, payload := none, reply := `Log, answer := some ty, ref := .missing }
+  let engines ← info.corrupt.mapM fun (_, _, cn) => do
+    let lI ← `(ACLang.CIface.Handler.leakOf $(← refTo (protoC ++ cn ++ `handler)))
+    let u ← `(())
+    let ty ← `(($lI).A $u)
+    return ((cn, View.raw #[Leaf.mk [`Leak] (leakQ ty) u] lI), ← `(($lI).iface))
+  let A ← nestR (engines.map (·.2)) (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let nc := engines.size
+  let advPats ← (Array.range nc).mapM fun ic => injTerm nc ic x
+  let ER ← `($A ⊕ᵢ $(wR.E))
+  let (HF, EF) := (wT.H, wT.E)
   let Xi := mkIdent `X
   let Xb : Array (TSyntax ``bracketedBinder) ←
-    if uc then pure #[] else pure #[← `(bracketedBinderF| ($Xi : Set $partyT))]
-  let Xarg : Array Term := if uc then #[] else #[mkIdent `X]
-  -- the ideal world: the target, its parties' faces watched and regrouped
-  let tParts ← (Array.range parties.size).mapM fun ip => do
-    `(($(← refTo (tc ++ parties[ip]!.name) tArgs)).iface)
-  let split ← relabelId HT (← nestR tParts (fun a b => `($a ⊕ᵢ $b)) (← `(())))
-    (← (Array.range parties.size).mapM fun ip => injTerm parties.size ip x)
-  let (fAlts, pAlts) ← regroup parties.size cIdx x
-  let par ← nestR κs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
-  let κ ← `(AC.Converter.comp (AC.Converter.relay $split) (AC.Converter.comp $par (AC.Converter.relay
-      ({ f := fun $fAlts:matchAlt*, hIn := fun $pAlts:matchAlt*, hOut := fun $pAlts:matchAlt* } :
-        AC.Relabel _ (($HF) ⊕ᵢ $L)))))
+    if uc then pure #[] else pure #[← `(bracketedBinderF| ($Xi : Set String))]
+  let Xarg : Array Term := if uc then #[] else #[Xi]
   emit (← `(command|
-    /-- The ideal world: the target, its corruptible parties' faces watched. -/
+    /-- The ideal world: the target, its faces at the corruptible parties watched. -/
     noncomputable def $(mkIdent (N ++ `ideal)) $Xb* :
-        AC.Converter (C := $M) AC.Interface.empty ($HF ⊕ᵢ $EF) :=
-      AC.Converter.comp (AC.Converter.comp $(← T.world) (AC.Converter.parL $κ $ET))
-        (AC.Converter.relay (AC.Relabel.assoc _ _ _))))
+        AC.Converter (C := $(← model)) AC.Interface.empty ($HF ⊕ᵢ $EF) := $(wT.world)))
+  emit (← `(command|
+    /-- The real world: the corruptible protocol, on the assumed resources watched. -/
+    noncomputable def $(mkIdent (N ++ `real)) $Xb* :
+        AC.Converter (C := $(← model)) AC.Interface.empty ($HF ⊕ᵢ $ER) :=
+      AC.Converter.realWorld $(wR.world) $(← refTo (protoC ++ `corruptible))))
   -- the simulator
   let some simIt := stx[13]!.getArgs.find? fun i => i.isOfKind ``AcSpec.simDecl || i.isOfKind ``AcSpec.simSkip
     | throwErrorAt stx "a claim declares its simulator"
@@ -355,24 +415,20 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   | some g, true => throwErrorAt g "a UC simulator is one for every honest set: no `for X`"
   | none, true => pure ()
   let its := if skip then #[] else simIt[5]!.getArgs
-  let ps := parties.map (·.name)
   let fields := (← readItems (its.filter fun i => i.isOfKind ``AcSpec.stateDef ||
     i.isOfKind ``AcSpec.stateDraw)).fields
   let handlers := (its.filter (·.isOfKind ``AcSpec.handler)).map fun h =>
     ({ stx := h.setArg 4 (partyNames ps h[4]!) } : Handler)
-  let inner : View := .sum #[(tName, .sum #[(`_watch, .sum watchViews),
-    (`_eve, ← faceOfRef tComp[2]! .eve)])]
-  let outer : View := .sum #[(`_adv, .sum advViews), (`_eve, ← R.view .eve)]
+  let outer : View := .sum #[(`_adv, .sum (engines.map (·.1))), (`_eve, wR.eve)]
   let simParams ← if uc then pure #[] else
     pure #[Xb[0]!.raw, (← `(bracketedBinderF| [DecidablePred (· ∈ $Xi)])).raw]
-  genConv (N ++ `sim) inner outer fields handlers simIt (params := simParams) (fill := skip)
-  let innerPats ← (Array.range cIdx.size).mapM fun ic => do `(Sum.inl $(← injTerm cIdx.size ic x))
-  let σ ← `(AC.Converter.comp (AC.Converter.relay $(← relabelId EF (← `(($(← inner.iface)).iface))
-      (innerPats.push (← `(Sum.inr $x))))) (AC.Converter.comp $(← refTo (ns ++ N ++ `sim) Xarg)
-      (AC.Converter.relay $(← relabelId (← `(($(← outer.iface)).iface)) ER
-        (innerPats ++ (← (← R.pats x).mapM fun p => `(Sum.inr $p)))))))
+  genConv (N ++ `sim) wT.eve outer fields handlers simIt (params := simParams) (fill := skip)
+  let outPats := (← advPats.mapM fun p => `(Sum.inl $p)) ++ (← wR.epats.mapM fun p => `(Sum.inr $p))
+  let σ ← `(AC.Converter.comp (AC.Converter.relay $(← relabelId EF (← `(($(← wT.eve.iface)).iface))
+      wT.epats)) (AC.Converter.comp $(← refTo (ns ++ N ++ `sim) Xarg)
+      (AC.Converter.relay $(← relabelId (← `(($(← outer.iface)).iface)) ER outPats))))
   -- nobody attacking: the adversary faces idle; the resources blocked as in any claim
-  let (βs, zView, Z) ← R.blocked
+  let (βs, zView, Z) ← R.blockedW modeOf x
   let (βT, zT) ← blockingFor tComp[2]!
   let Zt ← `(($(← zT.iface)).iface)
   genAdapter (N ++ `adapter) zView zT
@@ -381,17 +437,19 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
       $(← relabelId Z (← `(($(← zView.iface)).iface)) (← R.pats x))) $(← refTo (ns ++ N ++ `adapter))))
   let βR ← `(AC.Converter.comp (AC.Converter.par (ACLang.idle $A) $βs)
       (AC.Converter.comp (AC.Converter.relay (AC.Relabel.leftUnitor _)) $(← refTo (ns ++ N ++ `zeta))))
-  let βF ← `(AC.Converter.comp (AC.Converter.par (ACLang.idle $L) $βT)
-      (AC.Converter.relay (AC.Relabel.leftUnitor $Zt)))
+  let βF ← match wT.L with
+    | some L => `(AC.Converter.comp (AC.Converter.par (ACLang.idle $L) $βT)
+        (AC.Converter.relay (AC.Relabel.leftUnitor $Zt)))
+    | none => pure βT
   -- the errors: a reduction, for honest set `X`, sees what the distinguisher sees
   let reductions := stx[13]!.getArgs.filter (·.isOfKind ``AcSpec.redDecl)
   let reduction (rn : Name) (avail : Bool) : CommandElabM Term := do
     let some it := reductions.find? (·[1]!.getId == rn)
       | throwError "the `where` block declares no reduction `{rn}`"
     let G ← readRes it[3]!
-    let honest : View := .sum #[(`_h, ← T.view .honest), (`_c, .sum corrViews)]
+    let honest : View := .sum #[(`_h, ← T.view .honest), (`_c, .sum wT.corrupt)]
     let outer : View := .sum #[(`_honest, honest),
-      (`_adv, ← if avail then pure zT else do pure (.sum #[(`_a, .sum advViews), (`_e, ← R.view .eve)]))]
+      (`_adv, if avail then zT else .sum #[(`_a, .sum (engines.map (·.1))), (`_e, wR.eve)])]
     let gView : View := .sum #[(`_honest, ← G.view .honest), (`_eve, ← G.view .eve)]
     let it' := it[5]!.getArgs
     let fields := (← readItems (it'.filter fun i => i.isOfKind ``AcSpec.stateDef ||
@@ -399,12 +457,10 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
     let handlers := (it'.filter (·.isOfKind ``AcSpec.handler)).map fun h =>
       ({ stx := h.setArg 4 (partyNames ps h[4]!) } : Handler)
     genConv (N ++ rn) gView outer fields handlers it (params := simParams)
-    let corrPats ← (Array.range cIdx.size).mapM fun ic => injTerm cIdx.size ic x
-    let hPats ← (#[← `(Sum.inl $x)] ++ (← corrPats.mapM fun p => `(Sum.inr $p))).mapM
-      fun p => `(Sum.inl $p)
-    let aPats : Array Term ← if avail then pure #[← `(Sum.inr $x)] else
-      pure ((← corrPats.mapM fun p => `(Sum.inr (Sum.inl $p))) ++
-        (← (← R.pats x).mapM fun p => `(Sum.inr (Sum.inr $p))))
+    let nw := wT.corrupt.size
+    let hPats ← (#[← `(Sum.inl $x)] ++ (← (Array.range nw).mapM fun ic => do
+      `(Sum.inr $(← injTerm nw ic x)))).mapM fun p => `(Sum.inl $p)
+    let aPats ← if avail then pure #[← `(Sum.inr $x)] else outPats.mapM fun p => `(Sum.inr $p)
     `(AC.Converter.comp (AC.Converter.relay $(← relabelId (← `(($(← G.iface `H)) ⊕ᵢ ($(← G.iface `E))))
         (← `(($(← gView.iface)).iface)) (← (Comp.group #[G, G]).pats x)))
       (AC.Converter.comp $(← refTo (ns ++ N ++ rn) Xarg) (AC.Converter.relay
@@ -424,19 +480,17 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
     | some a => err a[2]! true
     | none => `(fun _ => (0 : ℝ))
   let Zs : Term ← `(ACLang.downClosure ($(⟨partyNames ps adv[1]!⟩) : Set (Set String)))
-  let RW ← `(AC.Converter.realWorld $(← R.world) $(← refTo (protoC ++ `corruptible)))
   let ℓ ← refTo (protoC ++ `label)
+  let ideal ← refTo (ns ++ N ++ `ideal) Xarg
+  let real ← refTo (ns ++ N ++ `real) Xarg
   let stmt ← if uc then
-      `(AC.UCAdaptiveConstructs (C := $M) $ℓ $Zs $RW
-        $(← refTo (ns ++ N ++ `ideal)) $βR $βF $σ $εa $εs)
+      `(AC.UCAdaptiveConstructs (C := $(← model)) $ℓ $Zs $real $ideal $βR $βF $σ $εa $εs)
     else
       let model ← if adv.isOfKind ``AcSpec.advStatic then `(AC.AdvModel.Static) else `(AC.AdvModel.Adaptive)
-      `(AC.AdvConstructs (C := $M) (ER := fun _ => $ER) (EF := fun _ => $EF)
-        ($model $ℓ $Zs) $ℓ (fun _ => $RW)
-        (fun $Xi => $(← refTo (ns ++ N ++ `ideal) #[Xi])) (fun _ => $βR) (fun _ => $βF)
-        (fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $σ)
-        (fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $εa)
-        (fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $εs))
+      let dec (t : Term) : CommandElabM Term := `(fun $Xi => haveI := Classical.decPred (· ∈ $Xi); $t)
+      `(AC.AdvConstructs (C := $(← ACLang.Elab.model)) (ER := fun _ => $ER) (EF := fun _ => $EF)
+        ($model $ℓ $Zs) $ℓ (fun $Xi => $real) (fun $Xi => $ideal) (fun _ => $βR) (fun _ => $βF)
+        $(← dec σ) $(← dec εa) $(← dec εs))
   emit (← `(command|
     /-- The claim's statement: against the adversary model, the protocol constructs what it builds. -/
     noncomputable def $(mkIdent (N ++ `statement)) : Prop := $stmt))

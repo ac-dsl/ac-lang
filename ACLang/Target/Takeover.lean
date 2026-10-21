@@ -9,8 +9,8 @@ adversary at once, and a resource cannot call it back. So the language answers s
 **The objection.** Is `default` too weak? The adversary might want to pick the answer itself,
 having first looked around the whole system.
 
-**The programmed reading** gives it exactly that. Its adversary face has, besides `Leak` and the
-inside, a port `Program j a`: the next question at `j` is answered with `a`. The distinguisher does
+**The programmed reading** gives it exactly that. Its adversary face has, besides `Leak`, a port
+`Program j a`: the next question at `j` is answered with `a`. The distinguisher does
 its looking around first, then programs the answer, then asks. Between the question and the answer,
 nothing else happens in the system. So this is every strategy of the forwarding reading.
 
@@ -65,24 +65,22 @@ variable [CanHold C (Reply O)]
 
 variable {Ts : List (RegTy C)} [CanHold C (Vals Ts)] [CanHold C (List (Event O))]
 
-/-- **A corruptible party, programmed**: as `corruptible`, but once actively corrupted the party's
+/-- **A party's engine, programmed**: as `corruptible`, but once actively corrupted the party's
 questions get the programmed answers. -/
-def CIface.Handler.programmed (m : Mode) (dflt : ∀ j, O.A j) (h : CIface.Handler I O Ts) :
-    CIface.Handler I ((O.sum CIface.corruption).sum ((CIface.adv I O (Vals Ts)).sum O.program))
+def CIface.Handler.programmed (m : Mode) (dflt : ∀ j, O.A j) (n : Nat) (h : CIface.Handler I O Ts) :
+    CIface.Handler (I.sum (CIface.corruptions n))
+      ((O.sum CIface.corruption).sum ((O.leak (Vals Ts)).sum O.program))
       (corruptState Ts O ++ [RegTy.of (Reply O)]) :=
   fun j q s => match j, q, s with
     | .inl (.inl j), q, (v, c, hist, r, ()) =>
       if c && m == .active then pure (reply dflt r j, (v, c, hist, none, ()))
       else do
-        let (a, v') ← h j q v
+        let (a, v') ← (h j q v).left
         pure (a, (v', c, hist ++ [⟨j, q, a⟩], r, ()))
-    | .inl (.inr ()), (), (v, _, hist, r, ()) => pure ((), (v, true, hist, r, ()))
-    | .inr (.inl .leak), (), s@(v, c, hist, _, ()) => pure (if c then some (v, hist) else none, s)
-    | .inr (.inl (.inside j)), q, s@(_, c, _, _, ()) =>
-      if c && m == .active then do
-        let a ← Eff.query j q
-        pure (some a, s)
-      else pure (none, s)
+    | .inl (.inr ()), (), (v, _, hist, r, ()) => do
+      (List.finRange n).forM fun w => Eff.query (I := I.sum (CIface.corruptions n)) (.inr w) ()
+      pure ((), (v, true, hist, r, ()))
+    | .inr (.inl ()), (), s@(v, c, hist, _, ()) => pure (if c then some (v, hist) else none, s)
     | .inr (.inr j), a, (v, c, hist, _, ()) => pure ((), (v, c, hist, some ⟨j, a⟩, ()))
 
 /-- It starts as the party does, nothing programmed. -/
@@ -163,25 +161,27 @@ local macro "by_ports" : tactic => `(tactic| (
       CIface.watched, takeover, hide, Eff.query, Eff.interp]))
 
 /-- **The programmed reading is the default one, with `κ` on the outside.** -/
-theorem programmed_equiv (m : Mode) (dflt : ∀ j, O.A j) (h : CIface.Handler I O Ts)
+theorem programmed_equiv (m : Mode) (dflt : ∀ j, O.A j) (n : Nat) (h : CIface.Handler I O Ts)
     (init : Eff (CIface.empty (C := C)) (Vals Ts)) :
-    (h.programmed m dflt).conv (programmedInit init) ≈
-      ((h.corruptible m dflt).conv (corruptInit init)).comp ((takeover m dflt).conv takeoverInit) := by
+    (h.programmed m dflt n).conv (programmedInit init) ≈
+      ((h.corruptible m dflt n).conv (corruptInit init)).comp
+        ((takeover m dflt).conv takeoverInit) := by
   refine CIface.Handler.equiv_comp _ _ _ _ _ _
     (fun ⟨v, c, hist, r, ()⟩ => ((r, c, ()), (v, c, hist, ())))
     (by simp [programmedInit, corruptInit, takeoverInit]) ?_
-  rintro ((j | ⟨⟩) | (_ | j) | j) q ⟨v, c, hist, r, ⟨⟩⟩
+  rintro ((j | ⟨⟩) | ⟨⟩ | j) q ⟨v, c, hist, r, ⟨⟩⟩
   by_ports
 
 /-- **The default reading is the programmed one, with `hide` on the outside.** -/
-theorem corruptible_equiv (m : Mode) (dflt : ∀ j, O.A j) (h : CIface.Handler I O Ts)
+theorem corruptible_equiv (m : Mode) (dflt : ∀ j, O.A j) (n : Nat) (h : CIface.Handler I O Ts)
     (init : Eff (CIface.empty (C := C)) (Vals Ts)) :
-    (h.corruptible m dflt).conv (corruptInit init) ≈
-      ((h.programmed m dflt).conv (programmedInit init)).comp ((hide (A := CIface.adv I O (Vals Ts))).conv (pure PUnit.unit)) := by
+    (h.corruptible m dflt n).conv (corruptInit init) ≈
+      ((h.programmed m dflt n).conv (programmedInit init)).comp
+        ((hide (A := O.leak (Vals Ts))).conv (pure PUnit.unit)) := by
   refine CIface.Handler.equiv_comp _ _ _ _ _ _
     (fun ⟨v, c, hist, ()⟩ => (⟨⟩, (v, c, hist, none, ())))
     (by simp [programmedInit, corruptInit]) ?_
-  rintro ((j | ⟨⟩) | _ | j) q ⟨v, c, hist, ⟨⟩⟩
+  rintro ((j | ⟨⟩) | ⟨⟩) q ⟨v, c, hist, ⟨⟩⟩
   by_ports
 
 /-- **The ideal world's face, programmed, is the default one with `κ` on the outside.** -/

@@ -158,6 +158,12 @@ def lift : Eff (CIface.empty (C := C)) α → Eff I α
   | draw X k ih => exact congrArg (draw X) (funext ih)
   | ask i _ _ => exact i.elim
 
+/-- Code asking `I`, as code asking `I` beside `J`. -/
+def left {J : CIface C} : Eff I α → Eff (I.sum J) α
+  | pure a => pure a
+  | draw X k => draw X fun x => left (k x)
+  | ask i q k => ask (.inl i) q fun a => left (k a)
+
 /-! ## Compiling classical code -/
 
 /-- **Compile** classical code at the context `Γ`, continuing with `k` of its result. A draw is

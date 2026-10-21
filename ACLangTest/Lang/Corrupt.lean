@@ -20,13 +20,15 @@ claim relayC_adaptive : [ wire : WIRE M ] -[ relayC, 0 ]-> box : BOX M
   against adaptive { {}, {A}, {B} }
 where
   simulator sim for X :=
-    on out.A.Leak => reply out.A.Leak none
-    on out.A.Put _ => reply out.A.Put none
-    on out.B.Leak =>
+    on out.alice.Leak => reply out.alice.Leak none
+    on out.bob.Leak =>
       _ <- box.B.Leak
-      when B ∉ X: reply out.B.Leak none
-      reply out.B.Leak none
-    on out.B.Take => reply out.B.Take none
+      when B ∉ X: reply out.bob.Leak none
+      reply out.bob.Leak none
+    on out.wire.A.Leak => reply out.wire.A.Leak []
+    on out.wire.A.Put _ => reply out.wire.A.Put none
+    on out.wire.B.Leak => reply out.wire.B.Leak []
+    on out.wire.B.Take => reply out.wire.B.Take none
     on out.wire.Read => reply out.wire.Wire []
     on out.wire.Inject _ => reply out.wire.Done
 
@@ -49,12 +51,14 @@ where
       reply out.box.Got x
     on out.A.Corrupt => reply out.A.Corrupted
     on out.B.Corrupt => reply out.B.Corrupted
-    on out.A.Leak => reply out.A.Leak none
-    on out.A.Put _ => reply out.A.Put none
-    on out.B.Leak =>
-      when B ∉ X: reply out.B.Leak none
-      reply out.B.Leak none
-    on out.B.Take => reply out.B.Take none
+    on out.alice.Leak => reply out.alice.Leak none
+    on out.bob.Leak =>
+      when B ∉ X: reply out.bob.Leak none
+      reply out.bob.Leak none
+    on out.wire.A.Leak => reply out.wire.A.Leak []
+    on out.wire.A.Put _ => reply out.wire.A.Put none
+    on out.wire.B.Leak => reply out.wire.B.Leak []
+    on out.wire.B.Take => reply out.wire.B.Take none
     on out.wire.Read => reply out.wire.Wire []
     on out.wire.Inject _ => reply out.wire.Done
 

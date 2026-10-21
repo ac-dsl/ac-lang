@@ -7,21 +7,22 @@ local state at interface A" (passive), and if the corruption is active the adver
 take over the inside and outside interfaces". The core leaves this to the protocol
 (`AC.Converter.realWorld`); the language writes it once, here, for every party.
 
-A party is a classical handler; `corruptible` wraps it. Its outside becomes the party's own questions,
-then its corruption port, then its adversary face:
+**Every resource a party talks to is watched** (`watched`), the ones a protocol assumes as the ones it
+builds: at a party `p`, the simulator for the honest set `X` sees every question asked there and its
+answer when `p` is outside `X` (HLM fn. 5) or corrupted, and once `p` is actively corrupted it may ask
+`p`'s questions in `p`'s name (fn. 6) while `p`'s own get `default`. For UC-adaptive security nobody
+is seen before corruption. So a party's inside is taken over at the resources below it.
+
+**A party's engine** (`corruptible`) wraps the party's classical handler:
 
 | question | before corruption | after |
 |---|---|---|
 | the party's own | answered by the party, and recorded | passive: the same; active: `default`, and nothing happens (the adversary has the party) |
-| `Corrupt` | the party is corrupted | — |
+| `Corrupt` | the party is corrupted, and so is it at every resource below it | — |
 | `Leak` | nothing | the party's state, and everything it was asked and answered |
-| `Inside j q` | nothing | active: asked at the party's inside, in its name |
 
-**The ideal world for the honest set `X`** (`watched`): the ideal resource's face at a party `p`,
-wrapped likewise. Outside `X` the simulator sees every question asked there and its answer (HLM fn. 5:
-the simulator for `X` sees the inputs of parties outside `X`), and so once `p` is corrupted; once `p`
-is actively corrupted it may ask `p`'s questions in `p`'s name (fn. 6), and `p`'s own questions are
-answered with `default`. For UC-adaptive security nobody is seen before corruption.
+It passes corruptions on and nothing else (`corruptible_transparent`), which is what composing
+constructions against adaptive corruption needs.
 
 In call-return, "the adversary decides" is answering the environment's question with `default`: the
 distinguisher is environment and adversary at once, and everything the corrupted party does to the
@@ -29,7 +30,7 @@ rest of the protocol it does through its inside, which the adversary drives. `AC
 proves this loses nothing: letting the adversary program the answers is equivalent, up to a converter
 the distinguisher absorbs.
 -/
-import ACLang.Target.Eff
+import ACLang.Target.Transparent
 
 universe v u
 
@@ -55,22 +56,23 @@ abbrev Event (O : CIface C) := (j : O.Port) × O.Q j × O.A j
   canQ _ := inferInstance
   canA _ := inferInstance
 
-/-- The ports of a corrupted party's adversary face: `Leak`, and its inside. -/
-inductive AdvPort (I : Type)
-  | leak
-  | inside (j : I)
+/-- The corruption ports of the `n` resources below a party. -/
+@[reducible] def CIface.corruptions (n : Nat) : CIface C where
+  Port := Fin n
+  Q _ := Unit
+  A _ := Unit
+  canQ _ := inferInstance
+  canA _ := inferInstance
 
-/-- **A corruptible party's adversary face**: `Leak`, answered by the state and the record, and the
-party's inside, each answer `none` until the party is (actively) corrupted. -/
-@[reducible] def CIface.adv (I O : CIface C) (S : Type) [CanHold C S] [CanHold C (List (Event O))] :
+/-- **A corruptible party's adversary face**: `Leak`, answered by the state and the record once the
+party is corrupted, `none` before. -/
+@[reducible] def CIface.leak (O : CIface C) (S : Type) [CanHold C S] [CanHold C (List (Event O))] :
     CIface C where
-  Port := AdvPort I.Port
-  Q | .leak => Unit | .inside j => I.Q j
-  A | .leak => Option (S × List (Event O)) | .inside j => Option (I.A j)
-  canQ | .leak => inferInstanceAs (CanHold C Unit) | .inside j => inferInstanceAs (CanHold C (I.Q j))
-  canA := fun
-    | .leak => inferInstanceAs (CanHold C (Option (S × List (Event O))))
-    | .inside j => inferInstanceAs (CanHold C (Option (I.A j)))
+  Port := Unit
+  Q _ := Unit
+  A _ := Option (S × List (Event O))
+  canQ _ := inferInstance
+  canA _ := inferInstance
 
 variable {I O : CIface C} {Ts : List (RegTy C)}
 variable [CanHold C (Vals Ts)] [CanHold C (List (Event O))]
@@ -80,26 +82,24 @@ abbrev corruptState (Ts : List (RegTy C)) (O : CIface C) [CanHold C (Vals Ts)]
     [CanHold C (List (Event O))] : List (RegTy C) :=
   [RegTy.of (Vals Ts), RegTy.of Bool, RegTy.of (List (Event O))]
 
-/-- **A corruptible party**, from the party, and the answers it gives once actively corrupted. -/
-def CIface.Handler.corruptible (m : Mode) (dflt : ∀ j, O.A j) (h : CIface.Handler I O Ts) :
-    CIface.Handler I ((O.sum CIface.corruption).sum (CIface.adv I O (Vals Ts)))
+/-- **A party's engine, corruptible**, from the party, the answers it gives once actively corrupted,
+and the number of resources below it. -/
+def CIface.Handler.corruptible (m : Mode) (dflt : ∀ j, O.A j) (n : Nat) (h : CIface.Handler I O Ts) :
+    CIface.Handler (I.sum (CIface.corruptions n)) ((O.sum CIface.corruption).sum (O.leak (Vals Ts)))
       (corruptState Ts O) :=
   fun j q s => match j, q, s with
     | .inl (.inl j), q, (v, c, hist, ()) =>
       if c && m == .active then pure (dflt j, (v, c, hist, ()))
       else do
-        let (a, v') ← h j q v
+        let (a, v') ← (h j q v).left
         pure (a, (v', c, hist ++ [⟨j, q, a⟩], ()))
-    | .inl (.inr ()), (), (v, _, hist, ()) => pure ((), (v, true, hist, ()))
-    | .inr .leak, (), s@(v, c, hist, ()) => pure (if c then some (v, hist) else none, s)
-    | .inr (.inside j), q, s@(_, c, _, ()) =>
-      if c && m == .active then do
-        let a ← Eff.query j q
-        pure (some a, s)
-      else pure (none, s)
+    | .inl (.inr ()), (), (v, _, hist, ()) => do
+      (List.finRange n).forM fun w => Eff.query (I := I.sum (CIface.corruptions n)) (.inr w) ()
+      pure ((), (v, true, hist, ()))
+    | .inr (), (), s@(v, c, hist, ()) => pure (if c then some (v, hist) else none, s)
 
 /-- The adversary face of a party, once made corruptible. -/
-@[reducible] def CIface.Handler.advOf (_ : CIface.Handler I O Ts) : CIface C := CIface.adv I O (Vals Ts)
+@[reducible] def CIface.Handler.leakOf (_ : CIface.Handler I O Ts) : CIface C := O.leak (Vals Ts)
 
 /-- A corruptible party starts as the party does: not corrupted, nothing recorded. -/
 def corruptInit (init : Eff (CIface.empty (C := C)) (Vals Ts)) :
@@ -107,7 +107,36 @@ def corruptInit (init : Eff (CIface.empty (C := C)) (Vals Ts)) :
   let v ← init
   pure (v, false, [], ())
 
-/-! ## The ideal world, at a party -/
+/-- **A party's engine passes corruptions on, and nothing else**: corrupting party `p`, it corrupts
+`p` below; any other question corrupts nobody. -/
+theorem corruptible_transparent {ι : Type} (p : ι) (m : Mode) (dflt : ∀ j, O.A j) (n : Nat)
+    (h : CIface.Handler I O Ts) (init : Eff (CIface.empty (C := C)) (Vals Ts)) :
+    ((h.corruptible m dflt n).conv (corruptInit init)).Transparent
+      (Sum.elim (fun _ => none) fun _ => some p)
+      (Sum.elim (Sum.elim (fun _ => none) fun _ => some p) fun _ => none) := by
+  refine CIface.Handler.conv_transparent (I := I.sum (CIface.corruptions n))
+    (O := (O.sum CIface.corruption).sum (O.leak (Vals Ts))) _ _ _ ?_
+  rintro ((j | ⟨⟩) | ⟨⟩) q ⟨v, c, hist, ⟨⟩⟩
+  · change O.Q j at q
+    simp only [CIface.Handler.corruptible]
+    split
+    · trivial
+    · refine Eff.AsksOnly.bind ?_ fun _ => trivial
+      refine Eff.asksOnly_left (C := C) (I := I) (J := CIface.corruptions n) ?_ _
+      intro i
+      simp [lab]
+  · cases q
+    refine Eff.AsksOnly.bind (Eff.asksOnly_forM _ fun _ => ⟨?_, fun _ => trivial⟩) fun _ => trivial
+    simp [lab]
+  · cases q
+    trivial
+
+/-! ## Watched resources, at a party -/
+
+/-- The ports of a watched face: the record, and the party's questions, asked in its name. -/
+inductive AdvPort (I : Type)
+  | leak
+  | inside (j : I)
 
 /-- The simulator's face at a party of the ideal world: what was asked there, and the party's
 questions, asked in its name. -/

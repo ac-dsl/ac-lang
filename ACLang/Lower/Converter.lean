@@ -300,8 +300,11 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
   let mut advs : Array Term := #[]
   let mut outsC : Array Term := #[]
   let mut inIfaces : Array Term := #[]
+  let mut inIfacesC : Array Term := #[]
   let mut alts : Array (TSyntax ``matchAlt) := #[]
   let mut proofs : Array (TSyntax ``matchAlt) := #[]
+  -- where each party sits: its parts, as (component, face), and whether it is corruptible
+  let mut seats : Array (Array (Nat × Nat) × Bool) := #[]
   for h : ip in [0:parties.size] do
     let p := parties[ip].name
     let some (_, cn, decl) := convs.find? (·.1 == p)
@@ -335,21 +338,25 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
     if let some m := mode then
       corrupt := corrupt.push (ip, p)
       let dflt ← dfltFor (← outer.iface) (← outer.leaves)
+      let n := Syntax.mkNumLit (toString parts.size)
       emit (← `(command|
-        /-- The party, corruptible. -/
+        /-- The party's engine, corruptible: it passes corruption on to the resources below it. -/
         noncomputable def $(mkIdent (N ++ cn ++ `corruptible)) :=
           ACLang.CIface.Handler.conv (ACLang.corruptInit $(← refTo (ns ++ N ++ cn ++ `init)))
-            (ACLang.CIface.Handler.corruptible $m $dflt $(← refTo (ns ++ N ++ cn ++ `handler)))))
+            (ACLang.CIface.Handler.corruptible $m $dflt $n $(← refTo (ns ++ N ++ cn ++ `handler)))))
       αcs := αcs.push (← refTo (ns ++ N ++ cn ++ `corruptible))
-      let adv ← `((ACLang.CIface.Handler.advOf $(← refTo (ns ++ N ++ cn ++ `handler))).iface)
-      advs := advs.push adv
+      let lI ← `(ACLang.CIface.Handler.leakOf $(← refTo (ns ++ N ++ cn ++ `handler)))
+      advs := advs.push (← `(($lI).iface))
       outsC := outsC.push (← `((ACLang.CIface.sum (ACLang.CIface.sum $(← outer.iface)
-        ACLang.CIface.corruption) (ACLang.CIface.Handler.advOf
-          $(← refTo (ns ++ N ++ cn ++ `handler)))).iface))
+        ACLang.CIface.corruption) $lI).iface))
+      inIfacesC := inIfacesC.push (← `((ACLang.CIface.sum $(← (View.sum parts).iface)
+        (ACLang.CIface.corruptions $n)).iface))
     else
       αcs := αcs.push (← refTo (ns ++ N ++ cn))
       outsC := outsC.push (← `(($(← outer.iface)).iface))
+      inIfacesC := inIfacesC.push (← `(($(← (View.sum parts).iface)).iface))
     inIfaces := inIfaces.push (← `(($(← (View.sum parts).iface)).iface))
+    seats := seats.push (where_, mode.isSome)
     -- the regrouping: party `p`'s `k`-th part is component `k`'s face `fi`
     if parts.isEmpty then
       let alt ← `(matchAltExpr| | $(← injTerm parties.size ip x) => nomatch $x)
@@ -393,16 +400,68 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
     def $(mkIdent (N ++ `label)) : ($HT ⊕ᵢ $Wc).Port → Option String
       | .inl _ => none
       $labelAlts:matchAlt*))
+  -- below: each component, watched at the corruptible parties' faces, with their corruption ports
+  let watchedAt (k : Nat) : Array Nat := (Array.range parties.size).filterMap fun ip =>
+    let (w, c) := seats[ip]!
+    if c then (w.find? (·.1 == k)).map (·.2) else none
+  let sortNat (xs : Array Nat) := xs.qsort (· < ·)
+  let HRc ← nestR (← (Array.range refs.size).mapM fun k => do
+      let (_, (c, _, _, args)) := refs[k]!
+      let Hk ← `(($(← refTo (c ++ `H) args)).iface)
+      let ws := watchedAt k
+      if ws.isEmpty then return Hk
+      let Wk ← nestR (← ws.mapM fun _ => `((ACLang.CIface.corruption (C := $M)).iface))
+        (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+      `($Hk ⊕ᵢ $Wk))
+    (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let mut altsC : Array (TSyntax ``matchAlt) := #[]
+  let mut proofsC : Array (TSyntax ``matchAlt) := #[]
+  let mut labelInAlts : Array (TSyntax ``matchAlt) := #[]
+  for h : ip in [0:parties.size] do
+    let (where_, c) := seats[ip]!
+    if where_.isEmpty then
+      let alt ← `(matchAltExpr| | $(← injTerm parties.size ip x) => nomatch $x)
+      altsC := altsC.push alt; proofsC := proofsC.push alt
+    for h : kk in [0:where_.size] do
+      let (k, fi) := where_[kk]
+      let nFaces := (refs.toList.getD k default).2.2.1.honest.size
+      let watched := !(watchedAt k).isEmpty
+      let own ← injTerm where_.size kk x
+      let q ← injTerm parties.size ip (← if c then `(Sum.inl $own) else pure own)
+      let face ← injTerm nFaces fi x
+      let v ← injTerm refs.size k (← if watched then `(Sum.inl $face) else pure face)
+      altsC := altsC.push (← `(matchAltExpr| | $q => $v))
+      proofsC := proofsC.push (← `(matchAltExpr| | $q => rfl))
+      if c then
+        -- the party's `kk`-th corruption port: component `k`'s, at this party's face
+        let ws := sortNat (watchedAt k)
+        let iw := (ws.findIdx? (· == fi)).getD 0
+        let qc ← injTerm parties.size ip (← `(Sum.inr $(Syntax.mkNumLit (toString kk))))
+        let u ← `(())
+        let pc ← injTerm refs.size k (← `(Sum.inr $(← injTerm ws.size iw u)))
+        altsC := altsC.push (← `(matchAltExpr| | $qc => $pc))
+        proofsC := proofsC.push (← `(matchAltExpr| | $qc => rfl))
+        labelInAlts := labelInAlts.push (← `(matchAltExpr| | $pc =>
+          some $(Syntax.mkStrLit parties[ip].name.toString)))
+  let QC ← nestR inIfacesC (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let ρinC ← `(({ f := fun $altsC:matchAlt*, hIn := fun $proofsC:matchAlt*, hOut := fun $proofsC:matchAlt* } :
+    AC.Relabel $HRc $QC))
+  emit (← `(command|
+    /-- Which port below corrupts which party. -/
+    def $(mkIdent (N ++ `labelIn)) : ($HRc).Port → Option String
+      $labelInAlts:matchAlt*
+      | _ => none))
   -- the corruptible protocol: the parties' outsides regrouped into honest, corruption, adversary
   let parC ← nestR αcs (fun a b => `(AC.Converter.par $a $b)) (← `(()))
   let (fAlts, pAlts) ← regroup parties.size (corrupt.map (·.1)) x
   let P ← nestR outsC (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let A ← nestR advs (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   emit (← `(command|
-    /-- The corruptible protocol: each corruptible party's corruption port beside the honest ports,
-    its adversary face beside the others. -/
-    noncomputable def $(mkIdent (N ++ `corruptible)) : AC.Converter (C := $M) $HR (($HT ⊕ᵢ $Wc) ⊕ᵢ $A) :=
-      AC.Converter.comp (AC.Converter.relay $ρin) (AC.Converter.comp $parC (AC.Converter.relay
+    /-- The corruptible protocol, on the resources below watched: each corruptible party's corruption
+    port beside the honest ports, its engine's leak beside the others. -/
+    noncomputable def $(mkIdent (N ++ `corruptible)) :
+        AC.Converter (C := $M) $HRc (($HT ⊕ᵢ $Wc) ⊕ᵢ $A) :=
+      AC.Converter.comp (AC.Converter.relay $ρinC) (AC.Converter.comp $parC (AC.Converter.relay
         ({ f := fun $fAlts:matchAlt*, hIn := fun $pAlts:matchAlt*, hOut := fun $pAlts:matchAlt* } :
           AC.Relabel $P (($HT ⊕ᵢ $Wc) ⊕ᵢ $A))))))
 
