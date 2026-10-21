@@ -10,11 +10,14 @@ meets its extensions: a protocol with corruptible parties is also generated corr
 **Generated definitions are irreducible**, once their command is done: a proof about a specification
 unfolds one of them only on purpose (`rw [N]`, `unfold N`), never by accident down to morphisms. What
 is a type stays as it is: faces are reducible, and a statement is a `Prop`.
+
+**Every declaration gets its panel** (`ACLang.Editor.Panel`), once it is elaborated and sealed.
 -/
 import ACLang.Elab.Scheme
 import ACLang.Elab.System
 import ACLang.Adaptive.Elab.Claim
 import ACLang.Adaptive.Elab.Pipeline
+import ACLang.Editor.Panel
 
 namespace AcSpec
 
@@ -40,22 +43,35 @@ scoped syntax (name := acModel) "model " ident : command
 macro_rules
   | `(model $m:ident) => `(set_option acspec.model $(Syntax.mkStrLit m.getId.toString))
 
-@[command_elab acResource] def elabResourceCmd : CommandElab := sealed elabResource
-@[command_elab acResourceWith] def elabResourceWithCmd : CommandElab := sealed elabResourceWith
-@[command_elab acScheme] def elabSchemeCmd : CommandElab := elabScheme
+/-- Elaborate a declaration, seal what it generated, and attach its panel. -/
+def declaration (k : CommandElab) (report : Syntax → CommandElabM Report) : CommandElab := fun stx => do
+  sealed k stx
+  attachPanel stx (← report stx)
+
+@[command_elab acResource] def elabResourceCmd : CommandElab := declaration elabResource resourceReport
+@[command_elab acResourceWith] def elabResourceWithCmd : CommandElab :=
+  declaration elabResourceWith resourceReport
+@[command_elab acScheme] def elabSchemeCmd : CommandElab := declaration elabScheme (plainReport "scheme" [])
 @[command_elab acSchemeUse] def elabSchemeUseCmd : CommandElab := elabSchemeUse
-@[command_elab acSystem] def elabSystemCmd : CommandElab := sealed elabSystem
-@[command_elab acProtocol] def elabProtocolCmd : CommandElab := sealed fun stx => do
-  genCorruptible (← elabProtocol stx)
-@[command_elab acBlocking] def elabBlockingCmd : CommandElab := sealed (elabBlocking · false)
-@[command_elab acBlockingSkip] def elabBlockingSkipCmd : CommandElab := sealed (elabBlocking · true)
-@[command_elab acAssumption] def elabAssumptionCmd : CommandElab := sealed elabAssumption
-@[command_elab acClaim] def elabClaimCmd : CommandElab := sealed fun stx => do
+@[command_elab acSystem] def elabSystemCmd : CommandElab :=
+  declaration elabSystem (plainReport "resource" ["resource"])
+@[command_elab acProtocol] def elabProtocolCmd : CommandElab :=
+  declaration (fun stx => do genCorruptible (← elabProtocol stx))
+    (plainReport "protocol" ["assumes", "builds", "converter", "corrupted"])
+@[command_elab acBlocking] def elabBlockingCmd : CommandElab :=
+  declaration (elabBlocking · false) (plainReport "blocking" ["blocking", "interface", "state"])
+@[command_elab acBlockingSkip] def elabBlockingSkipCmd : CommandElab :=
+  declaration (elabBlocking · true) (plainReport "blocking" ["blocking"])
+@[command_elab acAssumption] def elabAssumptionCmd : CommandElab :=
+  declaration elabAssumption (plainReport "assumption" ["assumption"])
+@[command_elab acClaim] def elabClaimCmd : CommandElab := declaration (fun stx => do
   if stx[10]!.getNumArgs > 0 then
     let tComp := stx[9]!
     elabAdvClaim stx (← readRes stx[3]!) (.leaf tComp[0]!.getId tComp[2]!) tComp
-  else elabClaim stx
-@[command_elab acProtocolPipe] def elabProtocolPipeCmd : CommandElab := sealed elabProtocolPipe
-@[command_elab acClaimPipe] def elabClaimPipeCmd : CommandElab := sealed (elabClaimPipe advSteps)
+  else elabClaim stx) claimReport
+@[command_elab acProtocolPipe] def elabProtocolPipeCmd : CommandElab :=
+  declaration elabProtocolPipe (plainReport "protocol" ["protocol"])
+@[command_elab acClaimPipe] def elabClaimPipeCmd : CommandElab :=
+  declaration (elabClaimPipe advSteps) claimReport
 
 end AcSpec

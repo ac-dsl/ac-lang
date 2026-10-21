@@ -50,6 +50,13 @@ converter sees them), `Decl` (what every generator shares), `Resource`, `Convert
 | `ACLang.Adaptive.Elab.Protocol` | the corruptible protocol, its labels and transparency; `π.takeover` |
 | `ACLang.Adaptive.Elab.Claim` | claims against adaptive, static and UC corruption; watched resources; `ideal for X` |
 | `ACLang.Adaptive.Elab.Pipeline` | composing adaptive claims |
+
+## The editor
+
+| Module | Contents |
+|---|---|
+| `ACLang.Editor.Print` | the core's terms printed in the language's notation: `D ↩ α`, `α ; β`, `α ‖ β`, `[X, Y]` |
+| `ACLang.Editor.Panel` | each declaration's panel in the infoview, claims' statuses read off the environment, `#generated` |
 -/
 import ACLang.Target.Context.Basic
 import ACLang.Target.Registers

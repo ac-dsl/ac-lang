@@ -37,9 +37,30 @@ register_option acspec.debug : Bool := {
 /-- The resources declared so far that hold quantum data: their faces are hybrid. -/
 initialize quantumExt : Registry Unit ← mkRegistry id
 
-/-- Emit a generated command. -/
+/-- Every command generated, by the declaration it defines: what `#generated` and a declaration's
+panel show (`ACLang.Editor.Panel`). -/
+initialize generatedExt : SimplePersistentEnvExtension (Name × Syntax) (Array (Name × Syntax)) ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn := Array.push
+    addImportedFn := (·.foldl (· ++ ·) #[]) }
+
+/-- The name a generated command declares, if it declares one. -/
+partial def declaredName (stx : Syntax) : Option Name :=
+  if stx.isOfKind ``Lean.Parser.Command.declId then some stx[0]!.getId.eraseMacroScopes
+  else stx.getArgs.findSome? declaredName
+
+/-- Syntax as a reader sees it: positions dropped, hygiene's macro scopes erased. -/
+partial def forReading : Syntax → Syntax
+  | .node _ k args => .node .none k (args.map forReading)
+  | .atom _ v => .atom .none v
+  | .ident _ _ n _ => mkIdent n.eraseMacroScopes
+  | s => s
+
+/-- Emit a generated command, recorded under the declaration it defines. -/
 def emit (cmd : TSyntax `command) : CommandElabM Unit := do
   if acspec.debug.get (← getOptions) then logInfo m!"{cmd}"
+  if let some n := declaredName cmd then
+    modifyEnv (generatedExt.addEntry · ((← getCurrNamespace) ++ n, forReading cmd))
   elabCommand cmd
 
 /-- A reference to a generated constant: applied to the section variables it took as explicit

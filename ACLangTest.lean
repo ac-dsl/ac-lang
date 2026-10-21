@@ -18,3 +18,4 @@ import ACLangTest.Lang.Corrupt
 import ACLangTest.Lang.Scheme
 import ACLangTest.Lang.Quantum
 import ACLangTest.Lang.Meaning
+import ACLangTest.Lang.Editor

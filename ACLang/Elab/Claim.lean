@@ -306,7 +306,7 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
       let (fields, handlers) ← itemsOf (if skip then #[] else it[5]!.getArgs)
       let eve ← T.view .eve
       let (inside, wrap) ← simInside (← eve.core) eve (if skip then none else (optGroup it[3]!).map (·[1]!))
-      genConv (N ++ `sim) inside (← R.view .eve) fields handlers it
+      genConv (N ++ `sim) inside (← R.view .eve) fields handlers it (fill := skip)
       sim := some wrap
     | ``AcSpec.redDecl => pure ()
     | ``AcSpec.idealDecl => throwErrorAt it "`ideal` names the ideal world of an honest set; nobody \
