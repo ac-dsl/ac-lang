@@ -262,4 +262,20 @@ def elabResource (stx : Syntax) : CommandElabM Unit := do
       ($appRes).toConv.comp (AC.Converter.relay (ACLang.CIface.sumRelabel $appH $appE))))
   modifyEnv (resourceExt.addEntry · ((← getCurrNamespace) ++ N, stx))
 
+/-- **Elaborate `resource N := M with …`**: `M`'s declaration, its named rules replaced. -/
+def elabResourceWith (stx : Syntax) : CommandElabM Unit := do
+  let base ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo stx[3]!
+  let some src := (resourceExt.getState (← getEnv)).find? base
+    | throwErrorAt stx[3]! "`{base}` is not a resource declared in this language"
+  let repl := stx[5]!.getArgs
+  let isRule (n : Name) (it : Syntax) := it.isOfKind ``AcSpec.rule && it[1]!.getId == n
+  for r in repl do
+    unless r.isOfKind ``AcSpec.rule do throwErrorAt r "only rules can be replaced"
+    unless src[4]!.getArgs.any (isRule r[1]!.getId) do
+      throwErrorAt r[1]! "`{base}` has no rule `{r[1]!.getId}`"
+  let items := src[4]!.getArgs.map fun it =>
+    if it.isOfKind ``AcSpec.rule then (repl.find? (·[1]!.getId == it[1]!.getId)).getD it
+    else it
+  elabResource ((src.setArg 1 stx[1]!).setArg 4 (src[4]!.setArgs items))
+
 end ACLang.Elab

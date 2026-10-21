@@ -9,6 +9,7 @@ A rule's or handler's body becomes a `do` block in `Eff`, the state's fields its
 | `let p := e`, `x := e` | the same, `x` a field |
 | `x <-$ uniform T`, `x <-$ d` | a draw: `Eff.uniform T`, or the randomised algorithm `d` |
 | `x <- c.Q a`, `c.Q a` | a question asked inside (converters only) |
+| `x <- alg a`, `x <- alg a using t` | an algorithm run; its hash answered from the table `t`, or by the component `t` |
 | `when c : …`, `for x in xs : …` | `if`, `for` |
 
 **S9 holds by construction.** Three guard forms establish a read, and the body below them is
@@ -20,7 +21,7 @@ generated with it substituted:
   `x value` and `m[k]` are the value drawn or found.
 -/
 import ACLang.Read
-import ACLang.Target.Eff
+import ACLang.Target.Scheme
 
 namespace ACLang.Elab
 
@@ -35,6 +36,8 @@ structure Ctx where
   /-- A question asked inside — `comp.Q`, applied to its payload if it has one — as the code asking
   it, if `comp.Q` names one. Converters only. -/
   ask? : Option (Syntax → Option Term → CommandElabM (Option Term)) := none
+  /-- The component a `using` names, as the code asking its one question. Converters only. -/
+  route? : Option (Syntax → CommandElabM (Option Term)) := none
 
 def Ctx.isField (ctx : Ctx) (x : Syntax) : Bool := x.isIdent && ctx.fields.any (·.getId == x.getId)
 
@@ -88,12 +91,16 @@ partial def genStmts (ctx : Ctx) (facts : Facts) : List Syntax →
       let (e, facts') ← bindTo ctx facts s[0]! (← drawOf (facts.rw ⟨s[2]!⟩))
       return #[e] ++ (← genStmts ctx facts' rest)
     | ``AcSpec.sBind =>
-      if (optGroup s[3]!).isSome then
-        throwErrorAt s "`using` is not supported yet"
       let e := facts.rw ⟨s[2]!⟩
-      let some q ← ctx.asCall e
-        | throwErrorAt s[2]! "`{s[2]!}` is not a question asked inside: `x <- c.Q a` asks the \
-            component `c` the question `Q`"
+      if let some u := optGroup s[3]! then return ← genUsing ctx facts s[0]! e ⟨u[1]!⟩ rest
+      let q ← match ← ctx.asCall e with
+        | some q => pure q
+        | none =>
+          let head := if e.raw.isOfKind ``app then e.raw[0]! else e.raw
+          if ctx.ask?.isSome && head.getId.components.length > 1 then
+            throwErrorAt s[2]! "`{s[2]!}` is not a question asked inside: `x <- c.Q a` asks the \
+              component `c` the question `Q`"
+          `(ACLang.Eff.lift $e)
       let (b, facts') ← bindTo ctx facts s[0]! q
       return #[b] ++ (← genStmts ctx facts' rest)
     | ``AcSpec.sCall =>
@@ -112,6 +119,20 @@ partial def genStmts (ctx : Ctx) (facts : Facts) : List Syntax →
     | ``AcSpec.sDrop =>
       throwErrorAt s "`drop` discards quantum data; classical data is discarded by not using it"
     | _ => throwErrorAt s "unsupported statement"
+
+/-- `x <- alg a using t`: the algorithm's hash answered from the table field `t`, or by asking the
+component `t`. -/
+partial def genUsing (ctx : Ctx) (facts : Facts) (lhs : Syntax) (e : Term) (t : Ident)
+    (rest : List Syntax) : CommandElabM (Array (TSyntax `doElem)) := do
+  if ctx.isField t then
+    let v ← fresh
+    let (b, facts') ← bindTo ctx (facts.forget t.getId) lhs (← `(pure ($v).1))
+    return #[← `(doElem| let $v:ident ← ACLang.Eff.lazy $e $t), ← `(doElem| $t:ident := ($v).2), b] ++
+      (← genStmts ctx facts' rest)
+  let some route := ctx.route? | throwErrorAt t "`using` names a table field of this resource"
+  let some o ← route t | throwErrorAt t "`using` names a table field, or a component with one question"
+  let (b, facts') ← bindTo ctx facts lhs (← `(ACLang.Eff.route $o $e))
+  return #[b] ++ (← genStmts ctx facts' rest)
 
 /-- `when c : …`, and the guards that establish a read. -/
 partial def genWhen (ctx : Ctx) (facts : Facts) (s : Syntax) (rest : List Syntax) :

@@ -5,6 +5,7 @@ Every command of the language, bound to its elaborator. There is one elaborator 
 language has one meaning, in whatever model the file names with `model M`.
 -/
 import ACLang.Lower.Pipeline
+import ACLang.Lower.Scheme
 
 namespace AcSpec
 
@@ -18,6 +19,9 @@ macro_rules
   | `(model $m:ident) => `(set_option acspec.model $(Syntax.mkStrLit m.getId.toString))
 
 @[command_elab acResource] def elabResourceCmd : CommandElab := elabResource
+@[command_elab acResourceWith] def elabResourceWithCmd : CommandElab := elabResourceWith
+@[command_elab acScheme] def elabSchemeCmd : CommandElab := elabScheme
+@[command_elab acSchemeUse] def elabSchemeUseCmd : CommandElab := elabSchemeUse
 @[command_elab acProtocol] def elabProtocolCmd : CommandElab := elabProtocol
 @[command_elab acBlocking] def elabBlockingCmd : CommandElab := (elabBlocking · false)
 @[command_elab acBlockingSkip] def elabBlockingSkipCmd : CommandElab := (elabBlocking · true)

@@ -138,6 +138,16 @@ def askIn (inner : View) (party : Option Name) (addr : Syntax) (arg : Option Ter
   let q : Term ← match arg with | some a => pure a | none => `(())
   `(show ACLang.Eff _ $τA from ACLang.Eff.query (I := $I) $(l.port) ($q : $τQ))
 
+/-- The one question of the component `c` an inside face answers, as a hash: what `using c`
+routes an algorithm's questions to. -/
+def routeIn (inner : View) (party : Option Name) (c : Syntax) : CommandElabM (Option Term) := do
+  let cands := (← inner.leaves).filter (·.path.contains c.getId)
+  let mine := cands.filter fun l => party.any l.path.contains
+  let cands := if mine.isEmpty then cands else mine
+  let #[l] := cands | return none
+  let d ← fresh
+  `(fun $d:ident => ACLang.Eff.query (I := $(← inner.iface)) $(l.port) $d)
+
 /-- **Generate a converter** `N : Converter I.iface O.iface` from its state and handlers. -/
 def genConv (N : Name) (inner outer : View) (fields : Array Field) (handlers : Array Handler)
     (ref : Syntax) (params : Array Syntax := #[]) (fill : Bool := false) :
@@ -185,7 +195,8 @@ def genConv (N : Name) (inner outer : View) (fields : Array Field) (handlers : A
   let x ← fresh
   let mut alts : Array (TSyntax ``matchAlt) := #[]
   for (l, h) in answered do
-    let ctx : Ctx := { fields := vars, state, ask? := some (askIn inner h.party) }
+    let ctx : Ctx := { fields := vars, state, ask? := some (askIn inner h.party),
+                       route? := some (routeIn inner h.party) }
     let body := bodyStmts h.stx[4]!
     unless endsInReply body do throwErrorAt h.stx "a handler's body ends with `reply`"
     let τQ ← payloadType l.q.payload

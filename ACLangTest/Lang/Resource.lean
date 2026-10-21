@@ -56,6 +56,12 @@ resource RO (D R : Type) where
     do when x not in table: table[x] <-$ uniform R
        reply i.Value table[x]
 
+resource SILENT := WIRE with
+  -- A wire Eve cannot write to: her injections go nowhere.
+  rule inject: on E.Inject _ do reply E.Done
+
+example : (SILENT.res Nat).State = (WIRE.res Nat).State := rfl
+
 /-- The coin is a system of the core. -/
 example : AC.Converter AC.Interface.empty ((COIN.H).iface ⊕ᵢ (COIN.E).iface) := COIN
 
