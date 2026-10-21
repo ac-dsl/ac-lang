@@ -6,7 +6,7 @@ a register, with a preparation, a channel and a measurement. Their faces are hyb
 programs of the core.
 -/
 import ACLang
-import ACLangTest.Model.KlPMFEff
+import ACLangTest.Model.KlPMF
 
 open AcSpec ACLang ACLangTest.KlPMF CategoryTheory MonoidalCategory
 

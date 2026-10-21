@@ -1,11 +1,11 @@
 /-
 # Resources elaborate, and mean what they say
 
-Resources written in the language, in the classical model: they elaborate to systems of the core,
-and what a step does is read off by one theorem (`kernel_res_step`) and a Lean computation.
+Resources written in the language elaborate to systems of the core. (What a step does in the
+classical model is ac-classical's business, and tested there.)
 -/
 import ACLang
-import ACLangTest.Model.KlPMFEff
+import ACLangTest.Model.KlPMF
 
 open AcSpec ACLang ACLangTest.KlPMF CategoryTheory MonoidalCategory
 
@@ -69,25 +69,6 @@ example : (SILENT.res Nat).State = (WIRE.res Nat).State := rfl
 
 /-- The coin is a system of the core. -/
 example : AC.Converter AC.Interface.empty ((COIN.H).iface ⊕ᵢ (COIN.E).iface) := COIN
-
-unseal COIN.res COIN.handler in
-/-- Asked from a known state, the coin shows its face, and counts. Generated definitions are
-irreducible: looking inside one is said, `unseal`. -/
-example (b : Bool) (k : Fin 3) :
-    kernel (COIN.res.step (.inl .Look)) ((), (b, (k, ()))) =
-      PMF.pure (b, (b, ((if k = 2 then 2 else k + 1), ()))) := by
-  refine (kernel_res_step COIN.init COIN.handler (.inl .Look) () (b, (k, ()))).trans ?_
-  simp [COIN.handler, PMF.pure_bind]
-  rfl
-
-unseal WIRE.res WIRE.handler in
-/-- Bob takes the first item of a nonempty inbox. -/
-example (w : List Nat) (x : Nat) (xs : List Nat) :
-    kernel ((WIRE.res Nat).step (.inl (.inr .Take))) ((), (w, ((x :: xs), ()))) =
-      PMF.pure (some x, (w, (xs, ()))) := by
-  refine (kernel_res_step (WIRE.init Nat) (WIRE.handler Nat) (.inl (.inr .Take)) () (w, ((x :: xs), ()))).trans ?_
-  simp [WIRE.handler, PMF.pure_bind]
-  rfl
 
 end ACLangTest.Resource
 

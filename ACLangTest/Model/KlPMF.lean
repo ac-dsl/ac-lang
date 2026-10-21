@@ -2,8 +2,8 @@
 # Test fixture: the classical model, the Kleisli category of `PMF`
 
 Objects are types; a morphism `X ⟶ Y` is a Markov kernel `X → PMF Y`. Every type is a register, and
-`case` draws, then branches. This is a copy of the model for ac-lang's own tests and benchmarks; the
-model proper belongs to ac-classical.
+`case` draws, then branches. The model proper, and what classical code means in it, is ac-classical's
+(`ACClassical.KlPMF`); ac-classical depends on ac-lang, so ac-lang's tests elaborate in this copy.
 -/
 import AC
 import ACLang.Target.Classical

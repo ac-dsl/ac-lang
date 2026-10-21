@@ -15,6 +15,6 @@ path = "../ac-core"
 [[lean_lib]]
 name = "ACLang"
 
-# Every test and benchmark, built by `lake test`. Nothing in the corpus may go unbuilt.
+# Every test, built by `lake test`. Nothing in the corpus may go unbuilt.
 [[lean_lib]]
 name = "ACLangTest"

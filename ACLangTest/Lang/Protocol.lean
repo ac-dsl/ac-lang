@@ -5,7 +5,7 @@ A protocol is one converter, from the honest faces of what it assumes to the hon
 builds, each party's handlers answering that party's questions.
 -/
 import ACLang
-import ACLangTest.Model.KlPMFEff
+import ACLangTest.Model.KlPMF
 
 open AcSpec ACLang ACLangTest.KlPMF
 

@@ -5,7 +5,7 @@ A signature scheme, its algorithms run by resources and converters: the hash ans
 table the resource keeps, or by asking a random oracle below.
 -/
 import ACLang
-import ACLangTest.Model.KlPMFEff
+import ACLangTest.Model.KlPMF
 
 open AcSpec ACLang ACLangTest.KlPMF
 
