@@ -100,10 +100,9 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
   let tParts ← faces.mapM fun f => do `(($(← refTo (tc ++ f.name) tArgs)).iface)
   let split ← relabelId H (← sumI tParts)
   let par ← parI κs
-  let κ ← `(AC.Converter.comp (AC.Converter.relay $split) (AC.Converter.comp $par (AC.Converter.relay
-      $(← relabelOf (← `(_)) (← `(($H ⊕ᵢ $Wc) ⊕ᵢ $L)) (← regroup faces.size cIdx x) x))))
+  let κ ← between split par (← regroup tps false (← `(_)) (← `(($H ⊕ᵢ $Wc) ⊕ᵢ $L)) x)
   -- the programmed reading: the active faces programmed, the programs beside the watched faces
-  let programmed := if !tps.any (·.active == some true) then none else some fun tk => do
+  let programmed := if !tps.any (·.programs) then none else some fun tk => do
     let (M, takeover) := (← model, ← refTo tk)
     let Pr ← programsOf M tps
     let parP ← parI κPs
@@ -113,8 +112,7 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
         | some false => `((ACLang.CIface.sum (ACLang.CIface.sum $(p.face) ACLang.CIface.corruption)
             (ACLang.CIface.watch $(p.face))).iface)
         | none => `(($(p.face)).iface)) (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-    let κP ← `(AC.Converter.comp (AC.Converter.relay $split) (AC.Converter.comp $parP (AC.Converter.relay
-        $(← relabelOf PP (← `(($H ⊕ᵢ $Wc) ⊕ᵢ ($Pr ⊕ᵢ $L))) (← regroupP tps x) x))))
+    let κP ← between split parP (← regroup tps true PP (← `(($H ⊕ᵢ $Wc) ⊕ᵢ ($Pr ⊕ᵢ $L))) x)
     let world' ← `(AC.Converter.comp (AC.Converter.realWorld $world $κP)
       (AC.Converter.parR _ (AC.Converter.relay (AC.Relabel.assoc $Pr $L $E))))
     let pf ← layerProof M tps (← `(ACLang.engineP_equiv _ _ _ _ _ _)) L x
@@ -172,33 +170,24 @@ def idealFor (it t : Syntax) (n : Name) (modeOf : Name → Option Bool) (H : Ter
   let (rc, rIt, _, rArgs) ← resRef r
   let (tf, rf) := (tIt.honest, rIt.honest)
   unless rf.size == tf.size do throwErrorAt r "`{rc}` has the faces `{tc}` has, and no others"
-  let cIdx := (Array.range tf.size).filter fun i => (modeOf tf[i]!.name).isSome
-  let port (c : Name) (f : Face) (tag : Name) : Term :=
-    mkIdent (`_root_ ++ f.owner.getD c ++ f.name ++ `Tag ++ tag)
-  let mut alts : Array (Term × Option Term) := #[]
-  for h : fi in [0:tf.size] do
-    let f := tf[fi]
-    let some ri := rf.findIdx? (·.name == f.name) | throwErrorAt r "`{rc}` has no face `{f.name}`"
-    let g := rf[ri]!
-    let ic := cIdx.findIdx? (· == fi)
-    let want := f.questions.map (·.tag) ++ (if ic.isSome then #[`Corrupt] else #[])
+  let port (c : Name) (f : Face) (tag : Name) : Lay :=
+    .part (f.name ++ tag) (mkIdent (`_root_ ++ f.owner.getD c ++ f.name ++ `Tag ++ tag))
+  for f in tf do
+    let some g := rf.find? (·.name == f.name) | throwErrorAt r "`{rc}` has no face `{f.name}`"
+    let want := f.questions.map (·.tag) ++ (if (modeOf f.name).isSome then #[`Corrupt] else #[])
     for q in g.questions do
       unless want.contains q.tag do throwErrorAt r "`{rc}.{f.name}.{q.tag}` is not a question of \
         `{tc}.{f.name}`, nor its corruption"
     for w in want do
       unless g.questions.any (·.tag == w) do throwErrorAt r "`{rc}.{f.name}` has no question `{w}`"
-    let rPort (tag : Name) : CommandElabM Term := do
-      `(Sum.inl $(← injTerm rf.size ri (port rc g tag)))
-    for q in f.questions do
-      let p ← `(Sum.inl (Sum.inl $(← injTerm tf.size fi (port tc f q.tag))))
-      alts := alts.push (p, some (← rPort q.tag))
-    if let some ic := ic then
-      let p ← `(Sum.inl (Sum.inr $(← injTerm cIdx.size ic (← `(())))))
-      alts := alts.push (p, some (← rPort `Corrupt))
-  let e ← `(Sum.inr $x)
-  alts := alts.push (e, some e)
+  -- each question of the target's to the question of `R`'s of the same tag, each corruption port to
+  -- `Corrupt`, the adversarial face to itself
+  let u ← `(())
+  let src := Lay.sum #[.sum (rf.map fun g => .alt (g.questions.map (port rc g ·.tag))), .part `E]
+  let dst := Lay.sum #[.sum #[.sum (tf.map fun f => .alt (f.questions.map (port tc f ·.tag))),
+    .sum ((tf.filter (modeOf ·.name |>.isSome)).map fun f => .part (f.name ++ `Corrupt) u)], .part `E]
   let RE ← `(($(← refTo (rc ++ `E) rArgs)).iface)
-  let rel ← relabelOf (← `(($(← refTo (rc ++ `H) rArgs)).iface ⊕ᵢ $RE)) (← `($H ⊕ᵢ $RE)) alts x
+  let rel ← Lay.relabel (← `(($(← refTo (rc ++ `H) rArgs)).iface ⊕ᵢ $RE)) (← `($H ⊕ᵢ $RE)) src dst x
   return (← `(AC.Converter.comp $(← refTo rc rArgs) (AC.Converter.relay $rel)), RE,
     .sum #[(n, ← faceOfRef r .eve)], r)
 

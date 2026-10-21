@@ -60,6 +60,15 @@ structure ProtocolData where
   HT : Term
   x : Ident
 
+/-- Component `k`'s face `fi`, or (`corr`) its corruption port. -/
+def faceKey (k fi : Nat) (corr : Bool := false) : Name := .mkNum (.mkNum (if corr then `c else `f) k) fi
+
+/-- Component `k`'s honest ports: its faces. -/
+def resLay (k : Nat) (it : Items) : Lay := .sum ((Array.range it.honest.size).map (.part <| faceKey k ·))
+
+/-- A party's inside: the faces it sits at. -/
+def PartyData.inside (pd : PartyData) : Lay := .sum (pd.where_.map fun (k, fi) => .part (faceKey k fi))
+
 /-- Does a `corrupted:` item say `active`? -/
 def isActive (ci : Syntax) : Bool :=
   ci.isOfKind ``AcSpec.corruptPreset &&
@@ -94,7 +103,6 @@ def elabProtocol (stx : Syntax) : CommandElabM ProtocolData := do
   let x ← fresh
   let mut αs : Array Term := #[]
   let mut inIfaces : Array Term := #[]
-  let mut alts : Array (TSyntax ``matchAlt) := #[]
   let mut ps : Array PartyData := #[]
   for h : ip in [0:parties.size] do
     let p := parties[ip].name
@@ -124,29 +132,16 @@ def elabProtocol (stx : Syntax) : CommandElabM ProtocolData := do
     inIfaces := inIfaces.push (← (View.sum parts).core)
     ps := ps.push { name := p, cn, decl, fields, handlers, corr, parts, where_, outer,
                     quantum := ← isQuantumConv (.sum parts) outer fields }
-    -- the regrouping: party `p`'s `k`-th part is component `k`'s face `fi`
-    if parts.isEmpty then
-      let alt ← `(matchAltExpr| | $(← injTerm parties.size ip x) => nomatch $x)
-      alts := alts.push alt
-    for h : kk in [0:where_.size] do
-      let (k, fi) := where_[kk]
-      let q ← injTerm parties.size ip (← injTerm parts.size kk x)
-      let nFaces := (refs.toList.getD k default).2.2.1.honest.size
-      let v ← injTerm refs.size k (← injTerm nFaces fi x)
-      alts := alts.push (← `(matchAltExpr| | $q => $v))
-  let HR ← nestR (← refs.mapM fun (_, (c, _, _, args)) => do `(($(← refTo (c ++ `H) args)).iface))
-    (fun a b => `($a ⊕ᵢ $b)) (← `(()))
-  let Q ← sumI inIfaces
-  let ρin ← relabelFn HR Q alts
-  let outs ← nestR (← parties.mapM fun f => do `(($(← refTo (tc ++ f.name) tArgs)).iface))
-    (fun a b => `($a ⊕ᵢ $b)) (← `(()))
+  let HR ← sumI (← refs.mapM fun (_, (c, _, _, args)) => do `(($(← refTo (c ++ `H) args)).iface))
+  -- the regrouping: party `p`'s `kk`-th part is component `k`'s face `fi`
+  let ρin ← Lay.relabel HR (← sumI inIfaces) (.sum (refs.mapIdx fun k r => resLay k r.2.2.1))
+    (.sum (ps.map (·.inside))) x
+  let outs ← sumI (← parties.mapM fun f => do `(($(← refTo (tc ++ f.name) tArgs)).iface))
   let HT ← `(($(← refTo (tc ++ `H) tArgs)).iface)
-  let ρout ← relabelId outs HT
-  let par ← parI αs
   emit (← `(command|
     /-- The protocol: its parties' converters side by side, the ports regrouped by party. -/
     noncomputable def $(mkIdent N) : AC.Converter (C := $M) $HR $HT :=
-      AC.Converter.comp (AC.Converter.relay $ρin) (AC.Converter.comp $par (AC.Converter.relay $ρout))))
+      $(← between ρin (← parI αs) (← relabelId outs HT))))
   let corrupt := ps.filterMap fun d => d.corr.map fun ci => (d.name, isActive ci, d.cn)
   let custom := ps.filterMap fun d => d.corr.bind fun ci =>
     if ci.isOfKind ``AcSpec.corruptCustom then some (d.cn, ci) else none

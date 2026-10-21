@@ -151,4 +151,41 @@ def relabelOf (P Q : Term) (pats : Array (Term × Option Term)) (x : Ident) : Co
     | some v => `(matchAltExpr| | $q => $v)
     | none => `(matchAltExpr| | $q => nomatch $x))
 
+/-- Converters stacked between two relays: `relay ρ ; c ; relay ρ'`. -/
+def between (ρ c ρ' : Term) : CommandElabM Term :=
+  `(AC.Converter.comp (AC.Converter.relay $ρ) (AC.Converter.comp $c (AC.Converter.relay $ρ')))
+
+/-! ## Layouts
+
+Where a regrouping moves ports, it moves whole parts — a face, a corruption port — between two
+nestings of the same parts. So it is given by the two nestings. -/
+
+/-- **A layout of an interface's ports**: named parts — all of an interface's ports, or the one port
+`pat` — side by side, nested as `⊕ᵢ` nests them; or ports of one type (`alt`, as `Fin n` has). -/
+inductive Lay where
+  | part (key : Name) (pat : Option Term := none)
+  | sum (parts : Array Lay)
+  | alt (ports : Array Lay)
+deriving Inhabited
+
+/-- The part `k i`. -/
+def Lay.idx (k : Name) (i : Nat) : Lay := .part (.mkNum k i)
+
+/-- Each part's ports, as a pattern in `x`; a part with no ports is unnamed. -/
+partial def Lay.ports (x : Ident) : Lay → CommandElabM (Array (Name × Term))
+  | .part k p => return #[(k, p.getD x)]
+  | .alt #[] | .sum #[] => return #[(.anonymous, x)]
+  | .alt ps => return (← ps.mapM (·.ports x)).flatten
+  | .sum ps => do
+    let mut out := #[]
+    for h : i in [0:ps.size] do
+      for (k, p) in ← ps[i].ports x do out := out.push (k, ← injTerm ps.size i p)
+    return out
+
+/-- **The relabelling between two layouts**, from `P`'s ports laid out as `src` to `Q`'s laid out as
+`dst`: each part of `Q` is the part of `P` of the same name. -/
+def Lay.relabel (P Q : Term) (src dst : Lay) (x : Ident) : CommandElabM Term := do
+  let from_ := (← src.ports x).filter (!·.1.isAnonymous)
+  relabelOf P Q ((← dst.ports x).map fun (k, q) => (q, (from_.find? (·.1 == k)).map (·.2))) x
+
 end ACLang.Elab
