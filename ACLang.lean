@@ -13,6 +13,7 @@ has the instances it uses.
 | `ACLang.Target.Registers` | a state's classical registers as one tuple; classically controlled maps |
 | `ACLang.Target.Sample` | uniform sampling, as a class per type, with the laws a coupling uses |
 | `ACLang.Target.Classical` | which Lean types a model can hold (`Classical`, `CanHold`): the model's own registers and draws |
+| `ACLang.Target.Hybrid` | faces that carry quantum data (`QIface`): classical parts in a register, quantum parts beside it |
 | `ACLang.Target.Eff` | classical code as Lean data (a free monad), compiled once into the core; classical handlers |
 | `ACLang.Target.Scheme` | a scheme's algorithms: their hash answered from a table (`Eff.lazy`) or by a component (`Eff.route`) |
 | `ACLang.Target.Pow` | `n` copies side by side: of interfaces, converters, systems; a construction, `n` times (`ConstructsAgainst.pow`) |
@@ -26,6 +27,7 @@ import ACLang.Target.Context
 import ACLang.Target.Registers
 import ACLang.Target.Sample
 import ACLang.Target.Classical
+import ACLang.Target.Hybrid
 import ACLang.Target.Eff
 import ACLang.Target.Scheme
 import ACLang.Target.Pow
@@ -37,6 +39,7 @@ import ACLang.Target.Takeover
 import ACLang.Syntax
 import ACLang.Read
 import ACLang.Lower.Stmt
+import ACLang.Lower.QStmt
 import ACLang.Lower.Resource
 import ACLang.Lower.Scheme
 import ACLang.Lower.Converter

@@ -150,7 +150,7 @@ def elabBlocking (stx : Syntax) (skip : Bool) : CommandElabM Unit := do
   let outer ← if skip then pure (View.sum #[]) else do
     genFace N M binders args { name := `out, questions := outQs }
     let full := (← getCurrNamespace) ++ N
-    pure (.face full `out outQs (← refTo (full ++ `out) args))
+    pure (.face full `out outQs (← refTo (full ++ `out) args) false)
   genConv N inner outer fields handlers stx (params := params)
   let b : Blocking :=
     { decl := (← getCurrNamespace) ++ N, params := binderNames params, pattern := t, out := outQs }
@@ -170,14 +170,14 @@ def blockingFor (t : Syntax) : CommandElabM (Term × View) := do
   let out := b.out.map fun q =>
     { q with payload := q.payload.map inst, answer := q.answer.map inst }
   let view ← if out.isEmpty then pure (View.sum #[]) else
-    pure (.face b.decl `out out (← refTo (b.decl ++ `out) bargs))
+    pure (.face b.decl `out out (← refTo (b.decl ++ `out) bargs) false)
   return (← refTo b.decl bargs, view)
 
 /-- What blocks a bundle: its components' blocking converters side by side, and their outside. -/
 partial def Comp.blocked : Comp → CommandElabM (Term × View × Term)
   | .leaf n t => do
     let (b, v) ← blockingFor t
-    return (b, .sum #[(n, v)], ← `(($(← v.iface)).iface))
+    return (b, .sum #[(n, v)], ← v.core)
   | .group ps => do
     let bs ← ps.mapM (·.blocked)
     return (← nestR (bs.map (·.1)) (fun a b => `(AC.Converter.par $a $b)) (← `(())),
@@ -200,7 +200,7 @@ def simInside (E : Term) (eve : View) (uses : Option Syntax) :
   let ws ← W.pats x
   let pats := #[← `(Sum.inl $x)] ++ (← ws.mapM fun p => `(Sum.inr (Sum.inl $p))) ++
     (← ws.mapM fun p => `(Sum.inr (Sum.inr $p)))
-  let rel ← relabelId (← `($E ⊕ᵢ ($HW ⊕ᵢ $EW))) (← `(($(← inner.iface)).iface)) pats
+  let rel ← relabelId (← `($E ⊕ᵢ ($HW ⊕ᵢ $EW))) (← inner.core) pats
   let world ← W.world
   return (inner, fun sim => `(AC.Converter.comp (AC.Converter.relay (AC.Relabel.rightUnitorInv $E))
     (AC.Converter.comp (AC.Converter.parR $E $world) (AC.Converter.comp (AC.Converter.relay $rel) $sim))))
@@ -334,14 +334,14 @@ def watchLeaf (n : Name) (t : Syntax) (modeOf : Name → Option Bool) (uc : Bool
     let leak : Question := { tag := `Leak, payload := none, reply := `Log, answer := some logTy, ref := .missing }
     let ws ← tLeaves.mapM fun l => do
       return Leaf.mk [l.q.tag] { l.q with answer := some (← `(Option $(← payloadType l.q.answer))) }
-        (← `(ACLang.AdvPort.inside $(l.port)))
+        (← `(ACLang.AdvPort.inside $(l.port))) false
     let watchI ← `(ACLang.CIface.watch $TP)
     watchViews := watchViews.push (f.name,
-      .raw (#[Leaf.mk [`Leak] leak (← `(ACLang.AdvPort.leak))] ++ ws) watchI)
+      .raw (#[Leaf.mk [`Leak] leak (← `(ACLang.AdvPort.leak)) false] ++ ws) watchI)
     watchIfaces := watchIfaces.push (← `(($watchI).iface))
     let corrQ : Question := { tag := `Corrupt, payload := none, reply := `Corrupted, answer := none, ref := .missing }
     corrupt := corrupt.push (f.name,
-      .raw #[Leaf.mk [`Corrupt] corrQ (← `(()))] (← `(ACLang.CIface.corruption (C := $M))))
+      .raw #[Leaf.mk [`Corrupt] corrQ (← `(())) false] (← `(ACLang.CIface.corruption (C := $M))))
     let mode ← if active then `(ACLang.Mode.active) else `(ACLang.Mode.passive)
     let seen ← if uc then `(false) else
       `(@decide ($(Syntax.mkStrLit f.name.toString) ∉ $(mkIdent `X)) (Classical.dec _))
@@ -413,7 +413,7 @@ partial def Comp.blockedW (modeOf : Name → Option Bool) (x : Ident) :
     Comp → CommandElabM (Term × View × Term)
   | .leaf n t => do
     let (b, v) ← blockingFor t
-    let Z ← `(($(← v.iface)).iface)
+    let Z ← v.core
     let b ← match (← watchLeaf n t modeOf false x).L with
       | some L => `(AC.Converter.comp (AC.Converter.par (ACLang.idle $L) $b)
           (AC.Converter.relay (AC.Relabel.leftUnitor $Z)))
@@ -458,7 +458,7 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
     let lI ← `(ACLang.CIface.Handler.leakOf $(← refTo (protoC ++ cn ++ `handler)))
     let u ← `(())
     let ty ← `(($lI).A $u)
-    return ((cn, View.raw #[Leaf.mk [`Leak] (leakQ ty) u] lI), ← `(($lI).iface))
+    return ((cn, View.raw #[Leaf.mk [`Leak] (leakQ ty) u false] lI), ← `(($lI).iface))
   let A ← nestR (engines.map (·.2)) (fun a b => `($a ⊕ᵢ $b)) (← `(()))
   let nc := engines.size
   let advPats ← (Array.range nc).mapM fun ic => injTerm nc ic x
@@ -494,21 +494,21 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
   let outer : View := .sum #[(`_adv, .sum (engines.map (·.1))), (`_eve, wR.eve)]
   let simParams ← if uc then pure #[] else
     pure #[Xb[0]!.raw, (← `(bracketedBinderF| [DecidablePred (· ∈ $Xi)])).raw]
-  let (inside, wrap) ← simInside (← `(($(← wT.eve.iface)).iface)) wT.eve
+  let (inside, wrap) ← simInside (← wT.eve.core) wT.eve
     (if skip then none else (optGroup simIt[3]!).map (·[1]!))
   genConv (N ++ `sim) inside outer fields handlers simIt (params := simParams) (fill := skip)
   let outPats := (← advPats.mapM fun p => `(Sum.inl $p)) ++ (← wR.epats.mapM fun p => `(Sum.inr $p))
-  let σ ← `(AC.Converter.comp (AC.Converter.relay $(← relabelId EF (← `(($(← wT.eve.iface)).iface))
+  let σ ← `(AC.Converter.comp (AC.Converter.relay $(← relabelId EF (← wT.eve.core)
       wT.epats)) (AC.Converter.comp $(← wrap (← refTo (ns ++ N ++ `sim) Xarg))
-      (AC.Converter.relay $(← relabelId (← `(($(← outer.iface)).iface)) ER outPats))))
+      (AC.Converter.relay $(← relabelId (← outer.core) ER outPats))))
   -- nobody attacking: the adversary faces idle; the resources blocked as in any claim
   let (βs, zView, Z) ← R.blockedW modeOf x
   let (βT, zT) ← blockingFor tComp[2]!
-  let Zt ← `(($(← zT.iface)).iface)
+  let Zt ← zT.core
   genAdapter (N ++ `adapter) zView zT
   emit (← `(command|
     noncomputable def $(mkIdent (N ++ `zeta)) := AC.Converter.comp (AC.Converter.relay
-      $(← relabelId Z (← `(($(← zView.iface)).iface)) (← R.pats x))) $(← refTo (ns ++ N ++ `adapter))))
+      $(← relabelId Z (← zView.core) (← R.pats x))) $(← refTo (ns ++ N ++ `adapter))))
   let βR ← `(AC.Converter.comp (AC.Converter.par (ACLang.idle $A) $βs)
       (AC.Converter.comp (AC.Converter.relay (AC.Relabel.leftUnitor _)) $(← refTo (ns ++ N ++ `zeta))))
   let βF ← match wT.L with
@@ -536,9 +536,9 @@ def elabAdvClaim (stx : Syntax) (R T : Comp) (tComp : Syntax) : CommandElabM Uni
       `(Sum.inr $(← injTerm nw ic x)))).mapM fun p => `(Sum.inl $p)
     let aPats ← if avail then pure #[← `(Sum.inr $x)] else outPats.mapM fun p => `(Sum.inr $p)
     `(AC.Converter.comp (AC.Converter.relay $(← relabelId (← `(($(← G.iface `H)) ⊕ᵢ ($(← G.iface `E))))
-        (← `(($(← gView.iface)).iface)) (← (Comp.group #[G, G]).pats x)))
+        (← gView.core) (← (Comp.group #[G, G]).pats x)))
       (AC.Converter.comp $(← refTo (ns ++ N ++ rn) Xarg) (AC.Converter.relay
-        $(← relabelId (← `(($(← outer.iface)).iface)) (← `($HF ⊕ᵢ $(if avail then Zt else ER)))
+        $(← relabelId (← outer.core) (← `($HF ⊕ᵢ $(if avail then Zt else ER)))
           (hPats ++ aPats)))))
   let err (e : Syntax) (avail : Bool) : CommandElabM Term := do
     match e.getKind with
@@ -643,7 +643,7 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
         i.isOfKind ``AcSpec.stateDraw)).fields
       let handlers := (it'.filter (·.isOfKind ``AcSpec.handler)).map ({ stx := · })
       let eve ← T.view .eve
-      let (inside, wrap) ← simInside (← `(($(← eve.iface)).iface)) eve
+      let (inside, wrap) ← simInside (← eve.core) eve
         (if skip then none else (optGroup it[3]!).map (·[1]!))
       genConv simN inside (← R.view .eve) fields handlers it
       sim := some wrap
@@ -662,7 +662,7 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
   let π ← refTo protoC
   -- the simulator, behind the relay from its classical interface to the pair's
   let σ ← `(AC.Converter.comp $(← wrap (← refTo (ns ++ simN)))
-      (AC.Converter.relay $(← relabelId (← `(($(← (← R.view .eve).iface)).iface)) ER pats)))
+      (AC.Converter.relay $(← relabelId (← (← R.view .eve).core) ER pats)))
   -- blocking: the components' side by side, adapted to the target's outside; and the target's
   let (βs, zView, Z) ← R.blocked
   let (βT, zT) ← blockingFor tComp[2]!
@@ -670,7 +670,7 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
   emit (← `(command|
     /-- The adapter from what blocks the assumed resources to the target's benign outside. -/
     noncomputable def $(mkIdent (N ++ `zeta)) := AC.Converter.comp (AC.Converter.relay
-      $(← relabelId Z (← `(($(← zView.iface)).iface)) pats)) $(← refTo (ns ++ N ++ `adapter))))
+      $(← relabelId Z (← zView.core) pats)) $(← refTo (ns ++ N ++ `adapter))))
   let βR ← `(AC.Converter.comp $βs $(← refTo (ns ++ N ++ `zeta)))
   -- the errors
   let reduction (rn : Name) (avail : Bool) : CommandElabM Term := do
@@ -686,13 +686,13 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
     genConv (N ++ rn) gView outer fields ((it'.filter (·.isOfKind ``AcSpec.handler)).map ({ stx := · }))
       it
     let gPats ← (Comp.group #[G, G]).pats x
-    let advCore ← if avail then `(($(← zT.iface)).iface) else pure ER
+    let advCore ← if avail then zT.core else pure ER
     let oPats ← (Comp.group #[T, if avail then T else R]).pats x
     let _ := oPats
     `(AC.Converter.comp (AC.Converter.relay $(← relabelId (← `(($(← G.iface `H)) ⊕ᵢ ($(← G.iface `E))))
-        (← `(($(← gView.iface)).iface)) gPats))
+        (← gView.core) gPats))
       (AC.Converter.comp $(← refTo (ns ++ N ++ rn)) (AC.Converter.relay
-        $(← relabelId (← `(($(← outer.iface)).iface)) (← `($HF ⊕ᵢ $advCore))
+        $(← relabelId (← outer.core) (← `($HF ⊕ᵢ $advCore))
           (← (Comp.group #[T, if avail then T else R]).pats x)))))
   let err (e : Syntax) (avail : Bool) : CommandElabM Term := do
     match e.getKind with

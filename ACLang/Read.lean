@@ -34,6 +34,8 @@ structure Face where
   /-- The resource whose `F.Tag` its ports are, when it is not the one it is a face of: a system's
   faces are those its protocol builds. -/
   owner : Option Name := none
+  /-- Whether its questions may carry quantum data: a `QIface`, not a `CIface`. -/
+  hybrid : Bool := false
 deriving Inhabited
 
 /-- A state field: a pattern (a name, or a tuple of names), its type, and how it starts — given, or

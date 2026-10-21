@@ -25,13 +25,16 @@ structure Leaf where
   path : List Name
   q : Question
   port : Term
+  /-- Whether its face is hybrid. -/
+  hybrid : Bool := false
 deriving Inhabited
 
 /-- A face of a system, as a converter sees it — a **view**: a resource's face, named parts side
 by side, or questions given outright (an adversary face). -/
 inductive View where
-  /-- Face `F` of the resource `R`, its questions' types instantiated; `iface` is `R.F args`. -/
-  | face (R F : Name) (qs : Array Question) (iface : Term)
+  /-- Face `F` of the resource `R`, its questions' types instantiated; `iface` is `R.F args`, a
+  `QIface` if `hybrid`, else a `CIface`. -/
+  | face (R F : Name) (qs : Array Question) (iface : Term) (hybrid : Bool)
   /-- Named parts side by side, nested to the right. -/
   | sum (parts : Array (Name × View))
   /-- Questions given outright, and their classical interface. -/
@@ -46,8 +49,8 @@ def injTerm (n k : Nat) (t : Term) : CommandElabM Term := do
 /-- Every question of a face. -/
 partial def View.leaves : View → CommandElabM (Array Leaf)
   | .raw ls _ => pure ls
-  | .face R F qs _ => qs.mapM fun q => do
-      return { path := [F, q.tag], q, port := mkIdent (`_root_ ++ R ++ F ++ `Tag ++ q.tag) }
+  | .face R F qs _ hybrid => qs.mapM fun q => do
+      return { path := [F, q.tag], q, port := mkIdent (`_root_ ++ R ++ F ++ `Tag ++ q.tag), hybrid }
   | .sum parts => do
     let mut out := #[]
     for h : k in [0:parts.size] do
@@ -58,8 +61,22 @@ partial def View.leaves : View → CommandElabM (Array Leaf)
 
 /-- The classical interface of a face. -/
 partial def View.iface : View → CommandElabM Term
-  | .face _ _ _ i | .raw _ i => pure i
+  | .face _ _ _ i _ | .raw _ i => pure i
   | .sum parts => do sumFaces (← parts.mapM (·.2.iface))
+
+/-- Does a face have a hybrid part? -/
+partial def View.hybrid : View → Bool
+  | .face _ _ _ _ h => h
+  | .raw .. => false
+  | .sum parts => parts.any (·.2.hybrid)
+
+/-- The interface of the core a face stands for: its classical interface's, or, with hybrid parts,
+its parts' side by side. -/
+partial def View.core (v : View) : CommandElabM Term := do
+  if !v.hybrid then return ← `(($(← v.iface)).iface)
+  match v with
+  | .face _ _ _ i _ | .raw _ i => `(($i).iface)
+  | .sum parts => nestR (← parts.mapM (·.2.core)) (fun a b => `($a ⊕ᵢ $b)) (← `(AC.Interface.empty))
 
 /-- Is `xs` a subsequence of `ys`? -/
 def isSubseq : List Name → List Name → Bool
@@ -114,7 +131,8 @@ partial def resRef (t : Syntax) : CommandElabM (Name × Items × Array Syntax ×
   let it ← readItems src[4]!.getArgs
   let inst (q : Question) : Question :=
     { q with payload := q.payload.map (⟨substNames sub ·⟩), answer := q.answer.map (⟨substNames sub ·⟩) }
-  let faces := it.faces.map fun f => { f with questions := f.questions.map inst }
+  let hybrid := (quantumExt.getState (← getEnv)).contains c
+  let faces := it.faces.map fun f => { f with questions := f.questions.map inst, hybrid }
   return (c, { it with faces }, src[2]!.getArgs, args.map (⟨·⟩))
 
 /-- Which faces of a resource a converter sees. -/
@@ -122,7 +140,7 @@ inductive Sel | honest | eve
 
 /-- A face `F` of the resource `c`, as a view: its ports are its owner's `F.Tag`. -/
 def faceView (c : Name) (f : Face) (args : Array Term) : CommandElabM View := do
-  return .face (f.owner.getD c) f.name f.questions (← refTo (c ++ f.name) args)
+  return .face (f.owner.getD c) f.name f.questions (← refTo (c ++ f.name) args) f.hybrid
 
 /-- The face of the resource a reference names. A system's adversarial face `E` is its components',
 side by side (`E.wire.Read`). -/
@@ -170,14 +188,9 @@ def routeIn (inner : View) (party : Option Name) (c : Syntax) : CommandElabM (Op
   let d ← fresh
   `(fun $d:ident => ACLang.Eff.query (I := $(← inner.iface)) $(l.port) $d)
 
-/-- **Generate a converter** `N : Converter I.iface O.iface` from its state and handlers. -/
-def genConv (N : Name) (inner outer : View) (fields : Array Field) (handlers : Array Handler)
-    (ref : Syntax) (params : Array Syntax := #[]) (fill : Bool := false) :
-    CommandElabM Unit := withRef ref do
-  let M ← model
-  let (I, O) := (← inner.iface, ← outer.iface)
-  let outLeaves ← outer.leaves
-  -- each outside question, answered by exactly one handler
+/-- Each outside question, answered by exactly one handler; and those none answers, if `fill`. -/
+def matchHandlers (outer : View) (handlers : Array Handler) (fill : Bool) (ref : Syntax) :
+    CommandElabM (Array (Leaf × Handler) × Array Leaf) := do
   let mut answered : Array (Leaf × Handler) := #[]
   for h in handlers do
     let addr := h.stx[1]!.getId.components
@@ -187,9 +200,79 @@ def genConv (N : Name) (inner outer : View) (fields : Array Field) (handlers : A
     if answered.any (·.1.path == l.path) then
       throwErrorAt h.stx "`{l.path}` is answered twice"
     answered := answered.push (l, h)
-  let missing := outLeaves.filter fun l => !answered.any (·.1.path == l.path)
+  let missing := (← outer.leaves).filter fun l => !answered.any (·.1.path == l.path)
   if let some l := missing[0]? then
     unless fill do throwErrorAt ref "the outside question `{l.path}` has no handler"
+  return (answered, missing)
+
+/-- **Generate a converter that holds quantum data**, or sits on hybrid faces:
+`N : Converter I O`, its handlers programs of the core. -/
+def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : Array Handler)
+    (ref : Syntax) (params : Array Syntax) (fill : Bool) : CommandElabM Unit := do
+  let M ← model
+  let (I, O) := (← inner.core, ← outer.core)
+  let (answered, missing) ← matchHandlers outer handlers fill ref
+  let qfs ← fields.mapM fun f => return (f, ← isQuantumType M params f.type)
+  let cl := (qfs.filter (!·.2)).map (·.1)
+  let qFields ← (qfs.filter (·.2)).mapM fun (f, _) => do
+    unless f.pat.raw.isIdent do throwErrorAt f.pat "a quantum field is one name"
+    return ({ name := f.pat.raw.getId, obj := f.type } : QVar)
+  let shapes (l : Leaf) : CommandElabM (Shape × Shape) :=
+    return (← shapeOf M params l.q.payload, ← shapeOf M params l.q.answer)
+  let mut held := cl.map (·.type)
+  for l in (← inner.leaves) ++ (← outer.leaves) do
+    let (p, a) ← shapes l
+    held := held ++ #[← p.clTy, ← a.clTy]
+  let binders : Array (TSyntax ``bracketedBinder) := params.map (⟨·⟩) ++ (← instBinders M params held ref)
+  let args := (binderNames params).map fun n => (mkIdent n : Term)
+  let env0 : QEnv :=
+    { M, params, Γ := #[], qFields, clFields := cl, answer := {}, hybridOut := false, inner? := some I }
+  let S ← `(ACLang.ctx $(← stateList env0))
+  emit (← `(command|
+    noncomputable def $(mkIdent (N ++ `init)) $binders* :
+        AC.Prog (AC.Interface.empty (C := $M)) (CategoryTheory.MonoidalCategoryStruct.tensorUnit $M) $S :=
+      $(← genInitQ M qfs cl 0 #[])))
+  let mut alts : Array (TSyntax ``matchAlt) := #[]
+  for (l, h) in answered do
+    let ask (addr : Syntax) : CommandElabM (Option Ask) := do
+      let some l' ← inner.resolve addr addr.getId.components h.party | return none
+      let (p, a) ← shapes l'
+      return some { port := l'.port, hybrid := l'.hybrid, payload := p, answer := a }
+    let (pay, ans) ← shapes l
+    let env := { env0 with answer := ans, hybridOut := l.hybrid, ask? := some ask }
+    let body := bodyStmts h.stx[4]!
+    unless endsInReply body do throwErrorAt h.stx "a handler's body ends with `reply`"
+    let prog ← withRef h.stx <| wrapQ env l.hybrid pay fun v => do
+      let (c, qn) ← pay.split (optArg h.stx[2]!) h.stx
+      let Γ := (qn.zip pay.qus).map (fun (n, o) => ({ name := n.getId, obj := o } : QVar)) ++ qFields
+      `(let $c:term := $v; $(← genQ { env with Γ } body.toList none))
+    alts := alts.push (← `(matchAltExpr| | $(l.port) => $prog))
+  -- `skip`: answered with the answer type's `default`
+  for l in missing do
+    let (pay, ans) ← shapes l
+    unless pay.isClassical && ans.isClassical do
+      throwErrorAt ref "`{l.path}` carries quantum data, so a handler answers it"
+    let env := { env0 with answer := ans, hybridOut := l.hybrid, Γ := qFields }
+    let prog ← wrapQ env l.hybrid pay fun _ => do genReplyCore env ref (← `(default)) #[]
+    alts := alts.push (← `(matchAltExpr| | $(l.port) => $prog))
+  if alts.isEmpty then alts := alts.push (← `(matchAltExpr| | j => nomatch j))
+  let ns ← getCurrNamespace
+  emit (← `(command|
+    noncomputable def $(mkIdent N) $binders* : AC.Converter (C := $M) $I $O where
+      State := $S
+      init := ($(← refTo (ns ++ N ++ `init) args)).eval
+      answer := fun j => match j with $alts:matchAlt*))
+
+/-- **Generate a converter** `N : Converter I.iface O.iface` from its state and handlers. -/
+def genConv (N : Name) (inner outer : View) (fields : Array Field) (handlers : Array Handler)
+    (ref : Syntax) (params : Array Syntax := #[]) (fill : Bool := false) :
+    CommandElabM Unit := withRef ref do
+  let M ← model
+  if inner.hybrid || outer.hybrid || (← fields.anyM fun f => isQuantumType M params f.type) then
+    return ← genConvQ N inner outer fields handlers ref params fill
+  let (I, O) := (← inner.iface, ← outer.iface)
+  let outLeaves ← outer.leaves
+  let (answered, missing) ← matchHandlers outer handlers fill ref
   -- the instance arguments, read off what the converter holds
   let mut held := fields.map (·.type)
   for l in (← inner.leaves) ++ outLeaves do
@@ -573,6 +656,10 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
         where_ := where_.push (k, fi)
     let outer ← faceView tc parties[ip] tArgs
     genConv (N ++ cn) (.sum parts) outer fields handlers decl
+    if mode.isSome && ((View.sum parts).hybrid || outer.hybrid ||
+        (← fields.anyM fun f => isQuantumType M #[] f.type)) then
+      throwErrorAt decl "`{p}` holds quantum data, which a corrupted party cannot leak: its record \
+        would copy it"
     αs := αs.push (← refTo (ns ++ N ++ cn))
     if let some m := mode then
       corrupt := corrupt.push (ip, p)
@@ -607,14 +694,14 @@ def elabProtocol (stx : Syntax) : CommandElabM Unit := do
         (ACLang.CIface.corruptions $n)).iface))
     else
       αcs := αcs.push (← refTo (ns ++ N ++ cn))
-      outsC := outsC.push (← `(($(← outer.iface)).iface))
+      outsC := outsC.push (← outer.core)
       let face ← outer.iface
       let u ← `(())
       tps := tps.push { face, active := none, dflt := u, adv := u, label := Syntax.mkStrLit p.toString }
       αps := αps.push (← refTo (ns ++ N ++ cn))
-      outsP := outsP.push (← `(($(← outer.iface)).iface))
-      inIfacesC := inIfacesC.push (← `(($(← (View.sum parts).iface)).iface))
-    inIfaces := inIfaces.push (← `(($(← (View.sum parts).iface)).iface))
+      outsP := outsP.push (← outer.core)
+      inIfacesC := inIfacesC.push (← (View.sum parts).core)
+    inIfaces := inIfaces.push (← (View.sum parts).core)
     seats := seats.push (where_, mode.isSome)
     -- the regrouping: party `p`'s `k`-th part is component `k`'s face `fi`
     if parts.isEmpty then
