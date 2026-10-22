@@ -240,10 +240,9 @@ def mkSeq (es : Array (TSyntax `doElem)) : CommandElabM (TSyntax ``doSeq) := do
   let items ← es.mapM fun e => `(doSeqItem| $e:doElem)
   `(doSeq| $items*)
 
-/-- A fresh, hygienic local. -/
+/-- A fresh, hygienic local: placed at the current syntax for errors, but never shown on hover. -/
 def fresh : CommandElabM Ident := withFreshMacroScope do
   return mkIdentFrom (← getRef) (Name.mkSimple s!"ac_v{← Lean.MonadQuotation.getCurrMacroScope}")
-    (canonical := true)
 
 /-- `let p : τ := e`, keeping the type: a `do` block reads a `let` whose left side is a pattern as a
 `match`, which forgets it, so a pattern is bound through a typed local first. -/

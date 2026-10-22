@@ -222,6 +222,7 @@ syntax (name := generatedCmd) "#generated " ident : command
   for c in [(← getCurrNamespace) ++ n, n] do
     let ls ← generatedFor c
     unless ls.isEmpty do
+      if (← getEnv).contains c then liftTermElabM <| addConstInfo stx[1]! c
       logInfo m!"{"\n\n".intercalate ls.toList}"
       return
   throwErrorAt stx[1]! "nothing was generated for `{n}` in scope"

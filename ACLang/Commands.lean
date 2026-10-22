@@ -45,9 +45,19 @@ scoped syntax (name := acModel) "model " ident : command
 macro_rules
   | `(model $m:ident) => `(set_option acspec.model $(Syntax.mkStrLit m.getId.toString))
 
+/-- The declared name, as a binder of what it generated — a claim's statement, or the constant
+itself — so that Lean's symbol search and go-to-definition find it. An assumption declares its
+error. -/
+def declares (stx : Syntax) : CommandElabM Unit := do
+  let ns ← getCurrNamespace
+  let id := if stx.isOfKind ``AcSpec.acAssumption then stx[3]! else stx[1]!
+  let some c := [ns ++ id.getId ++ `statement, ns ++ id.getId].find? (← getEnv).contains | return
+  liftTermElabM do Term.addTermInfo' id (← mkConstWithLevelParams c) (isBinder := true) |> discard
+
 /-- Elaborate a declaration, seal what it generated, and attach its panel. -/
 def declaration (k : CommandElab) (report : Syntax → CommandElabM Report) : CommandElab := fun stx => do
   sealed k stx
+  declares stx
   attachPanel stx (← report stx)
 
 /-- A resource's report, with its leakage report folded beneath. -/

@@ -140,7 +140,8 @@ def budget (c : Name) : MetaM (Array String) := do
 syntax (name := budgetCmd) "#budget " ident : command
 
 @[command_elab budgetCmd] def elabBudget : CommandElab := fun stx => do
-  let st ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo (mkIdentFrom stx[1]! (stx[1]!.getId ++ `statement))
+  let st ← liftCoreM <| realizeGlobalConstNoOverload (mkIdent (stx[1]!.getId ++ `statement))
+  liftTermElabM <| addConstInfo stx[1]! st
   let ls ← liftTermElabM <| budget st.getPrefix
   logInfo m!"{"\n".intercalate ls.toList}"
 

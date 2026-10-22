@@ -34,18 +34,24 @@ open Lean Elab Command Lean.Parser.Term
 /-- Every pipeline protocol declared so far. -/
 initialize pipeExt : Registry Syntax ← mkRegistry forImport
 
-/-- **`protocol p := pipeline`**: recorded, for the claim over it. -/
-def elabProtocolPipe (stx : Syntax) : CommandElabM Unit := do
-  let n := (← getCurrNamespace) ++ stx[1]!.getId
-  modifyEnv (pipeExt.addEntry · (n, stx[3]!))
-
 /-- A declaration recorded by name, found from the current namespace outwards: claims and pipelines
-are not constants, so Lean's own name resolution does not find them. -/
+are not constants, so Lean's own name resolution does not find them. The name then points, for hover
+and go-to-definition, at what the declaration generated: a claim's statement, a protocol. -/
 def findRecorded {α : Type} (m : NameMap α) (id : Syntax) : CommandElabM (Option (Name × α)) := do
   let ns ← getCurrNamespace
   let cands := (List.range (ns.components.length + 1)).reverse.map fun k =>
     (ns.components.take k).foldl Name.append .anonymous ++ id.getId
-  return cands.findSome? fun c => (m.find? c).map (c, ·)
+  let some (c, a) := cands.findSome? fun c => (m.find? c).map (c, ·) | return none
+  let env ← getEnv
+  if let some k := [c ++ `statement, c].find? env.contains then liftTermElabM <| addConstInfo id k
+  return some (c, a)
+
+/-- **`protocol p := pipeline`**: recorded, for the claim over it. -/
+def elabProtocolPipe (stx : Syntax) : CommandElabM Unit := do
+  let n := (← getCurrNamespace) ++ stx[1]!.getId
+  modifyEnv (pipeExt.addEntry · (n, stx[3]!))
+  -- the steps, named where they are written; they are checked where the pipeline is claimed
+  for s in collectKind ``AcSpec.step stx[3]! do discard <| findRecorded (claimExt.getState (← getEnv)) s[0]!
 
 /-! ## Bundles, compared -/
 

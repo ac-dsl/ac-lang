@@ -1,0 +1,77 @@
+{
+  // The language's declarations, laid out as the manual writes them. VS Code reads this file from a
+  // project's `.vscode/` folder: copy it into a specification project to use it there.
+  "resource": {
+    "scope": "lean4",
+    "prefix": "resource",
+    "description": "resource N where …: a machine with ports",
+    "body": [
+      "resource ${1:N} where",
+      "  -- ${2:what it guarantees}",
+      "  interface A : ${3:Send M} => ${4:Sent}",
+      "  interface B : ${5:Take} => ${6:Got M}",
+      "  interface E",
+      "  state ${7:x} : ${8:T} := ${9:init}",
+      "  rule ${10:name}: on A.${11:Send m} do",
+      "    $0",
+      "    reply A.${12:Sent}"
+    ]
+  },
+  "protocol": {
+    "scope": "lean4",
+    "prefix": "protocol",
+    "description": "protocol π where …: what it assumes and builds, a converter per party",
+    "body": [
+      "protocol ${1:π} where",
+      "  assumes ${2:r} : ${3:R}",
+      "  builds  ${4:t} : ${5:T}",
+      "  converter ${6:alice} at A :=",
+      "    on out.${7:Send m} =>",
+      "      $0",
+      "      reply out.${8:Sent}"
+    ]
+  },
+  "blocking": {
+    "scope": "lean4",
+    "prefix": "blocking",
+    "description": "blocking b for E of R := …: what stands in for R's adversary",
+    "body": ["blocking ${1:b} for E of ${2:R} := ${0:skip}"]
+  },
+  "assumption": {
+    "scope": "lean4",
+    "prefix": "assumption",
+    "description": "assumption a : eps := X ~[eps] Y: the name of the error between two resources",
+    "body": ["assumption ${1:a} : ${2:eps} := ${3:X} ~[${2:eps}] ${0:Y}"]
+  },
+  "claim": {
+    "scope": "lean4",
+    "prefix": "claim",
+    "description": "claim c : R -[ π, e ]-> T where …: π builds T from R, within e",
+    "body": [
+      "claim ${1:c} : [ ${2:r} : ${3:R} ] -[ ${4:π}, ${5:0} ]-> ${6:t} : ${7:T}",
+      "where",
+      "  simulator sim := ${0:skip}"
+    ]
+  },
+  "pipeline": {
+    "scope": "lean4",
+    "prefix": "pipeline",
+    "description": "protocol p := …, and the claim over it",
+    "body": [
+      "protocol ${1:p} := ${2:c₁} ; ${3:c₂}",
+      "",
+      "claim ${4:p_secure} : [ ${5:r} : ${6:R} ] -[ ${1:p} ]-> ${7:t} : ${0:T}"
+    ]
+  },
+  "scheme": {
+    "scope": "lean4",
+    "prefix": "scheme",
+    "description": "scheme S where …: a primitive's types and algorithms",
+    "body": [
+      "scheme ${1:S} where",
+      "  types ${2:K M C}",
+      "  ${3:keygen} : random ${4:K}",
+      "  ${0:enc} : K -> M -> C"
+    ]
+  }
+}
