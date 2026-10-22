@@ -25,6 +25,8 @@ What generated code is made of (`ACLang.Target`):
 | `ACLang.Target.Ports` | `ports_rfl`: a relay's port equations, port by port |
 | `ACLang.Target.Compose` | retargeting availability along an adapter: what joins two claims in a pipeline |
 | `ACLang.Target.Simulate.{Defs,Basic}` | a classical converter is equivalent to a stack, from an equation between Lean code (`Simulation.equiv`) |
+| `ACLang.Target.Cost.{Defs,Basic}` | the hook for concrete security: cost models, overheads, strengths; how bounds compose |
+| `ACLang.Target.Cost.Queries` | counting queries, in every model: the `queries` cost model, what converters ask |
 
 The elaborators (`ACLang.Elab`): `Emit` (helpers), `Stmt` (classical bodies), `View` (faces as a
 converter sees them), `Decl` (what every generator shares), `Resource`, `Converter`, `Dispatch` (classical or quantum), `Protocol`,
@@ -57,6 +59,9 @@ converter sees them), `Decl` (what every generator shares), `Resource`, `Convert
 |---|---|
 | `ACLang.Editor.Print` | the core's terms printed in the language's notation: `D ↩ α`, `α ; β`, `α ‖ β`, `[X, Y]` |
 | `ACLang.Editor.Panel` | each declaration's panel in the infoview, claims' statuses read off the environment, `#generated` |
+| `ACLang.Editor.Leakage` | `#leakage R`: what each answer reveals, and of what — a dataflow pass, a reading aid |
+| `ACLang.Editor.Budget` | `#budget c`, `@[discharges a]`: what a claim trusts, and how much of it is proved |
+| `ACLang.Editor.Strength` | `#strength c in M`, `strength c in M`, `@[overhead]`: the bound a claim composes to, in a cost model; certificates of what converters ask |
 -/
 import ACLang.Target.Context.Basic
 import ACLang.Target.Registers
@@ -68,6 +73,8 @@ import ACLang.Target.Scheme
 import ACLang.Target.Pow.Basic
 import ACLang.Target.Compose
 import ACLang.Target.Simulate.Basic
+import ACLang.Target.Cost.Basic
+import ACLang.Target.Cost.Queries
 import ACLang.Quantum.Hybrid
 import ACLang.Adaptive.Transparent
 import ACLang.Adaptive.Corrupt.Basic

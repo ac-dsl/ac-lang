@@ -11,7 +11,11 @@ meets its extensions: a protocol with corruptible parties is also generated corr
 unfolds one of them only on purpose (`rw [N]`, `unfold N`), never by accident down to morphisms. What
 is a type stays as it is: faces are reducible, and a statement is a `Prop`.
 
-**Every declaration gets its panel** (`ACLang.Editor.Panel`), once it is elaborated and sealed.
+**What each generated classical converter asks is certified** (`ACLang.Editor.Strength`), for the
+queries cost model, before it is sealed.
+
+**Every declaration gets its panel** (`ACLang.Editor.Panel`), once it is elaborated and sealed: with
+a resource's leakage and a claim's budget and strength folded beneath.
 -/
 import ACLang.Elab.Scheme
 import ACLang.Elab.System

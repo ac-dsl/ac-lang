@@ -27,8 +27,9 @@ documented in its own `doc/core.md`; this document refers to its definitions by 
 | 7 | Quantum data |
 | 8 | Adaptive corruption |
 | 9 | Proving things about a specification |
-| 10 | The editor: panels, statuses, `#generated`, the printer |
-| 11 | Every static check |
+| 10 | The editor: panels, statuses, the budget, leakage, navigation, the printer |
+| 11 | How strong a claim is: cost models and concrete bounds |
+| 12 | Every static check |
 
 ---
 
@@ -407,9 +408,83 @@ language's notation:
 
 A declaration applied to the parameters it is stated under is printed by its name alone.
 
+**What a claim trusts: `#budget c`.** For a claim, and through a pipeline for each step it is made
+of: each step's error (`exact` when it is `0`) and the assumptions it names; the total errors; each
+step's proof, with what its theorem needs besides (its *side conditions*); and each assumption,
+*discharged* — by a theorem tagged `@[discharges a]` — or not. An assumption's error is the exact
+distance between its two resources, and nothing says it is small: a bound is a theorem about it,
+whose shape cannot be read off a type, so it is tagged. A step whose resources are its assumption's
+pair *lifts* it: a fine thing for a claim to do, and not a proof of anything; the budget says so.
+Claim panels show their budget folded.
+
+{{example ACLangTest/Lang/Editor.lean#budget}}
+
+**What a resource reveals: `#leakage R`.** A syntactic dataflow pass over the rules: per question,
+the fields its answer reveals by value, those its rules' guards read — which an answer reveals by
+which rule gave it — and the questions at other ports it **learns of**, through any chain of fields
+written. A field written by a rule records that its question was asked, payload or not. It is a
+reading aid, never a check: it over-approximates, and with quantum data it is weaker still, since
+entanglement correlates what no dataflow sees. Resource panels show their leakage folded.
+
+{{example ACLangTest/Lang/Editor.lean#leakage}}
+
+**Navigation.** A declared name is the binder of what it generated, so Lean's symbol search
+(Ctrl+T) and go-to-definition find resources, protocols, claims (their statements) and assumptions
+(their errors); a pipeline's steps and the arguments of `#budget`, `#leakage`, `#strength` and
+`#generated` point at them, with hover. Snippets for each declaration are in
+`.vscode/acspec.code-snippets`; copy it into a project's `.vscode/` folder to use them there.
+
 ---
 
-## §11 Every static check
+## §11 How strong a claim is
+
+A claim's error is a function of the distinguisher, and a pipeline composes errors exactly: a sum of
+each step's error at a distinguisher with what came before absorbed into it. To read a number off
+it — `2^-n` for a key of length `n`, against adversaries asking `q` questions or running for `t`
+steps — needs what the core deliberately leaves out: a **cost model**, what absorbing a converter
+costs, and bounds on the assumptions within a budget.
+
+{{decl ACLang.CostModel}}
+
+{{decl ACLang.Overhead}}
+
+{{decl ACLang.Strength}}
+
+The composite's bound is then read off its error term by term, by lemmas proved once:
+
+{{stmt ACLang.strength_absorb}}
+
+{{stmt ACLang.strength_powErrS}}
+
+**ac-lang owns this algebra and its display; a model package owns its cost models and its bounds.**
+Time cannot be defined here — the morphisms a program is glued from are semantic and carry no cost
+— so a computational cost model comes with a model whose morphisms carry one. Two cost models are
+given. In the trivial one every distinguisher is within the one budget, and bounds are uniform.
+**Queries** can be counted in every model, since a distinguisher is a program and its questions are
+nodes of it:
+
+{{decl AC.Prog.Asks}}
+
+{{stmt ACLang.overhead_asks}}
+
+Each classical converter the language generates is certified as it is generated — `N.asks`, how
+many questions it asks per question it answers, read off its code and proved by it
+(`acspec.certify`) — and a protocol is read through its definition down to its parties.
+
+**`#strength c in M`** shows the bound in `M` as a function of the budget `b` and the claim's
+parameters; `at b := …, n := …` evaluates it, in bits — in floating point, for display. What
+nothing provides — a bound on an assumption, what a converter costs — is *owed*: named in the bound
+and listed beneath it, never a failure. **`strength c in M`** declares `c.strength`, with what is
+owed as hypotheses, as an assumption is a hypothesis. Without `in M`, `#strength c` uses every cost
+model a discharge of the claim's assumptions is stated in, and claim panels show the same, folded.
+
+{{example ACLangTest/Lang/Editor.lean#strength}}
+
+{{example ACLangTest/Lang/Editor.lean#queries}}
+
+---
+
+## §12 Every static check
 
 | check | where | says |
 |---|---|---|
