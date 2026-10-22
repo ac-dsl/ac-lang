@@ -7,8 +7,9 @@
 ## The rule
 
 > The only notion of security is ac-core's: ε-2-cells of coPara, i.e. `AC.Secure`, `AC.Available`,
-> `AC.ConstructsAgainst` (`AC.Constructs` when the class is every distinguisher), `AC.AdvConstructs`
-> and `AC.UCAdaptiveConstructs`, against a class of distinguishers `𝒟`. A package that states
+> `AC.ConstructsAgainst` (`AC.Constructs` when the class is every distinguisher),
+> `AC.AdvConstructsAgainst` (`AC.AdvConstructs` at HLM's availability class) and
+> `AC.UCAdaptiveConstructs`, against a class of distinguishers `𝒟`. A package that states
 > security any other way is doing the opposite of what the core exists for. (User, 2026-10-22.)
 
 Errors (`AC.Err P := Distinguisher P → ℝ`) are real-valued functions, and ac-lang may compute with
@@ -76,14 +77,15 @@ Route **R2** (later, subtask 7): steps proved only against a class, composed by 
   c) ↔ ∀ D ∈ 𝒟, eps D ≤ c` (by `sysq`; mind the argument order of `dist`), so the walk can use it.
   Reject, with a message, a discharge that concludes anything else. *Done when* the budget test
   discharges an assumption this way and the old form is rejected.
-- [ ] **5. Adaptive claims (needs ac-core first).** `AC.AdvConstructs` fixes the availability class
-  to `respecting ℓ (· = ∅) Z`, and `AC.AdvConstructs.mono` asks for error bounds at *every*
-  distinguisher. So a computational adaptive claim (each `(X, 𝒟) ∈ 𝔄` restricted to `𝒟 ∩ M.cls b`)
-  cannot be stated cleanly. Proposed core change, **to be agreed with the user before any edit**
-  (listed in `../ac-core/AGENTS.md`): an `AdvModel` restriction by a class, and a `mono` whose bounds
-  are needed only on the class. Until then, adaptive claims get no `strength`; say so in the manual.
-  *Done when* the user has decided, and `strength` works for an adaptive test claim or is documented
-  as unsupported.
+- [ ] **5. Adaptive claims.** The ac-core side is done (agreed with the user, 2026-10-22):
+  `AC.AdvConstructs` is now `AC.AdvConstructsAgainst` at HLM's availability class, and
+  `AC.AdvConstructs.restrict h 𝒟 ha hs` gives
+  `AdvConstructsAgainst (respecting ℓ (· = ∅) Z ∩ 𝒟 Z) (𝔄.restrict 𝒟) … εa' εs'` from bounds on `𝒟`
+  alone. For an adaptive claim, `c.strength` is
+  `∀ b, AC.AdvConstructsAgainst (… ∩ M.cls b Z) (𝔄.restrict (M.cls b)) … (fun _ _ => fa b) (fun _ _ =>
+  fs b)`, by `restrict` (so `M.cls b` must be a `DClass`: one class per adversarial interface). The
+  error walk runs per honest set `X`. *Done when* `strength` works for an adaptive test claim.
+  `uc` claims (`UCAdaptiveConstructs`) still fix their classes: document them as unsupported.
 - [ ] **6. A guard, so this cannot regress.** Every theorem ac-lang *declares* (claim proofs,
   `c.strength`, the programmed readings) is checked at declaration to conclude, after its binders,
   one of the ac-core constants of the rule. On anything else it raises an internal error naming the

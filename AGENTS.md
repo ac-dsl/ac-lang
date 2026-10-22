@@ -16,8 +16,9 @@ the language its meaning. ac-core changes only by agreement with the user.
 
 - **One notion of security, ac-core's.** Every theorem ac-lang declares or a user reads as "secure"
   concludes an ac-core ε-2-cell statement (`AC.Secure`, `AC.Available`, `AC.ConstructsAgainst`,
-  `AC.AdvConstructs`, `AC.UCAdaptiveConstructs`) against a class of distinguishers. Errors may be
-  computed with and bounded; a bound on an error is not a security statement. Today's
+  `AC.AdvConstructsAgainst`, `AC.UCAdaptiveConstructs`, or the special cases `AC.Constructs`,
+  `AC.AdvConstructs`) against a class of distinguishers. Errors may be computed with and bounded; a
+  bound on an error is not a security statement. Today's
   `Strength`-valued `c.strength` and `@[discharges]` violate this: `plans/security-is-core.md`.
 - **Proof time over compile time.** No precompiles; a thin elaborator, meaning in `Target`. Generated
   definitions are sealed (irreducible after their command); proofs must not unfold them to morphisms.
