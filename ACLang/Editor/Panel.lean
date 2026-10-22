@@ -116,11 +116,14 @@ partial def claimStatus (c : Name) : MetaM (String × Array String) := do
 
 /-! ## Reports -/
 
-/-- What a panel shows: a headline, a body, and what the declaration generated. -/
+/-- What a panel shows: a headline, a body, sections folded beneath it, and what the declaration
+generated. -/
 structure Report where
   title : String
   status : String := ""
   body : Array String
+  /-- Sections shown folded: a title, and the text. -/
+  folds : Array (String × String) := #[]
   decl : Name
 
 /-- The Lean generated for `decl` and every declaration under it, in order. -/
@@ -138,14 +141,17 @@ def attachPanel (stx : Syntax) (r : Report) : CommandElabM Unit := do
   if acspec.showPanels.get (← getOptions) then logInfo m!"{r.text}"
   let summary := if r.status.isEmpty then r.title else s!"{r.title} · {r.status}"
   let pre (s : String) : Html := <pre style={json% {"whiteSpace": "pre-wrap"}}>{.text s}</pre>
+  let fold (title body : String) : Html :=
+    <details>
+      <summary className="mv2 pointer">{.text title}</summary>
+      {pre body}
+    </details>
+  let folds := r.folds.push ("Lean", "\n\n".intercalate (← generatedFor r.decl).toList)
   let html : Html :=
     <details «open»={true}>
       <summary className="mv2 pointer">{.text summary}</summary>
       {pre ("\n".intercalate r.body.toList)}
-      <details>
-        <summary className="mv2 pointer">{.text "Lean"}</summary>
-        {pre ("\n\n".intercalate (← generatedFor r.decl).toList)}
-      </details>
+      {.element "div" #[] (folds.map fun (t, b) => fold t b)}
     </details>
   liftCoreM <| Widget.savePanelWidgetInfo (hash HtmlDisplayPanel.javascript)
     (return json% { html: $(← rpcEncode html) }) stx

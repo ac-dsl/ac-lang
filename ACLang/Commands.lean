@@ -18,6 +18,7 @@ import ACLang.Elab.System
 import ACLang.Adaptive.Elab.Claim
 import ACLang.Adaptive.Elab.Pipeline
 import ACLang.Editor.Panel
+import ACLang.Editor.Leakage
 
 namespace AcSpec
 
@@ -48,9 +49,15 @@ def declaration (k : CommandElab) (report : Syntax → CommandElabM Report) : Co
   sealed k stx
   attachPanel stx (← report stx)
 
-@[command_elab acResource] def elabResourceCmd : CommandElab := declaration elabResource resourceReport
+/-- A resource's report, with its leakage report folded beneath. -/
+def resourcePanel (stx : Syntax) : CommandElabM Report := do
+  let r ← resourceReport stx
+  let some ls ← leakageOf r.decl | return r
+  return { r with folds := #[("leakage", "\n".intercalate ls.toList)] }
+
+@[command_elab acResource] def elabResourceCmd : CommandElab := declaration elabResource resourcePanel
 @[command_elab acResourceWith] def elabResourceWithCmd : CommandElab :=
-  declaration elabResourceWith resourceReport
+  declaration elabResourceWith resourcePanel
 @[command_elab acScheme] def elabSchemeCmd : CommandElab := declaration elabScheme (plainReport "scheme" [])
 @[command_elab acSchemeUse] def elabSchemeUseCmd : CommandElab := elabSchemeUse
 @[command_elab acSystem] def elabSystemCmd : CommandElab :=

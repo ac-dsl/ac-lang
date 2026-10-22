@@ -965,7 +965,7 @@ where
       n <- game.E.Count
       reply out.E.Rang n
 ```
-<sub>ACLangTest/Lang/Editor.lean:128</sub>
+<sub>ACLangTest/Lang/Editor.lean:171</sub>
 
 **Statuses are read off the environment, never declared.** A claim is *proved by* `T` when `T` is a
 theorem concluding its statement; `T`'s hypotheses are what it *needs*; `sorryAx` among its axioms

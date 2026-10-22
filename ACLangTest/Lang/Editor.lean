@@ -43,6 +43,49 @@ resource BELL where
 
 blocking quiet for E of BELL := skip
 
+/--
+info: leakage of BELL
+  A.Ring   nothing
+  B.Ring   nothing
+  E.Count  reveals    rung   (count)
+           learns of  A.Ring, B.Ring
+-/
+#guard_msgs in
+#leakage BELL
+
+-- #region leakage
+resource COM where
+  -- Commit to a bit, open it later; the receiver and Eve peek.
+  interface C
+    Commit Bool => Committed
+    Open => Opened
+  interface R : Peek => Seen (Option (Option Bool))
+  interface E : Peek => Seen (Option (Option Bool))
+  state stored : Option Bool := none
+  state opened : Bool := false
+  rule commit: on C.Commit b requires stored is none do
+    stored := some b
+    reply C.Committed
+  rule open_: on C.Open requires stored is some and not opened do
+    opened := true
+    reply C.Opened
+  rule peek_empty (i in {R, E}): on i.Peek requires stored is none do reply i.Seen none
+  rule peek_sealed (i in {R, E}): on i.Peek requires not opened do reply i.Seen (some none)
+  rule peek_open (i in {R, E}): on i.Peek do reply i.Seen (some stored)
+
+/--
+info: leakage of COM
+  C.Commit  nothing
+  C.Open    nothing
+  R.Peek    reveals    stored   (peek_open)
+            by guard   stored, opened   (peek_empty, peek_sealed)
+            learns of  C.Commit, C.Open
+  E.Peek    the same as R.Peek
+-/
+#guard_msgs in
+#leakage COM
+-- #endregion
+
 set_option acspec.showPanels true in
 /--
 info: protocol ring
