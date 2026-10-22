@@ -231,6 +231,52 @@ info: budget of ring_eps
 #budget ring_eps
 -- #endregion
 
+/-- info: strength of ring_eps
+  no cost model: no assumption of the claim has a bound `Strength M eps f` -/
+#guard_msgs in
+#strength ring_eps
+
+-- #region strength
+/--
+info: strength of ring_eps
+  in CostModel.trivial
+    bound   b ↦ ?f_eps b
+    owed    ?bound_eps : Strength CostModel.trivial eps ?f_eps
+-/
+#guard_msgs in
+#strength ring_eps in CostModel.trivial
+
+strength ring_eps in CostModel.trivial
+
+/-- What is owed is a hypothesis of the declared bound. -/
+example (f : Unit → ℝ) (h : Strength CostModel.trivial eps f) := ring_eps.strength f h
+
+/-- The trivial cost model's bounds are uniform. -/
+@[discharges same_bell] theorem same_bell_trivial : Strength CostModel.trivial eps fun _ => 0 :=
+  fun _ D _ => (same_bell_zero D).le
+
+/--
+info: strength of ring_eps
+  in CostModel.trivial
+    bound   b ↦ 0
+    at b = (): ε ≤ 0: perfect, in floating point
+-/
+#guard_msgs in
+#strength ring_eps at b := ()
+-- #endregion
+
+/--
+info: strength of twice_secure
+  in CostModel.trivial
+    bound   b ↦ 0
+-/
+#guard_msgs in
+#strength twice_secure in CostModel.trivial
+
+/-- error: `n` is neither the budget `b` nor a parameter of the claim -/
+#guard_msgs in
+#strength ring_eps at n := 3
+
 /-- error: `nope` is not an assumption -/
 #guard_msgs in
 @[discharges nope] theorem not_one : True := trivial
@@ -268,6 +314,14 @@ claim ringC_adaptive : [ bell : BELL ] -[ ringC, 0 ]-> bell : BELL
   against adaptive { {}, {A} }
 where
   simulator sim for X := skip
+
+/--
+info: strength of ringC_adaptive
+  in CostModel.trivial
+    bound   X ↦ b ↦ 0
+-/
+#guard_msgs in
+#strength ringC_adaptive in CostModel.trivial
 
 set_option acspec.showPanels false in
 /--

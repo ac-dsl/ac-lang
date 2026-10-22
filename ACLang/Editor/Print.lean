@@ -113,8 +113,8 @@ end
 /-- **A claim's simulator and errors** (`k xs sim εa εs`), under the claim's parameters `xs`: what
 its statement `c.statement` says of them, whatever its kind (`Constructs`, `ConstructsAgainst`,
 `AdvConstructs`, `UCAdaptiveConstructs`, each ending in the simulator and the two errors). -/
-def withClaimParts {α : Type} (c : Name) (k : Array Expr → Expr → Expr → Expr → MetaM α) :
-    MetaM (Option α) := do
+def withClaimParts {m : Type → Type} [Monad m] [MonadEnv m] [MonadControlT MetaM m] {α : Type}
+    (c : Name) (k : Array Expr → Expr → Expr → Expr → m α) : m (Option α) := do
   let some v := ((← getEnv).find? (c ++ `statement)).bind (·.value?) | return none
   lambdaTelescope v fun xs body => do
     -- a pipeline claim's statement is what its proof concludes

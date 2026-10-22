@@ -20,6 +20,7 @@ import ACLang.Adaptive.Elab.Pipeline
 import ACLang.Editor.Panel
 import ACLang.Editor.Leakage
 import ACLang.Editor.Budget
+import ACLang.Editor.Strength
 
 namespace AcSpec
 
@@ -66,11 +67,18 @@ def resourcePanel (stx : Syntax) : CommandElabM Report := do
   let some ls ← leakageOf r.decl | return r
   return { r with folds := #[("leakage", "\n".intercalate ls.toList)] }
 
-/-- A claim's report, with its budget folded beneath. -/
+-- in the trivial cost model, absorbing anything costs nothing
+attribute [overhead] ACLang.overhead_trivial
+
+/-- A claim's report, with its budget folded beneath, and its strength in the cost models its
+assumptions are bounded in. -/
 def claimPanel (stx : Syntax) : CommandElabM Report := do
   let r ← claimReport stx
   let ls ← liftTermElabM <| budget r.decl
-  return { r with folds := #[("budget", "\n".intercalate ls.toList)] }
+  let st ← liftTermElabM do
+    if (← modelsOf r.decl).isEmpty then return #[] else (← strengthLines r.decl none).mapM relText
+  let st := if st.isEmpty then #[] else #[("strength", "\n".intercalate st.toList)]
+  return { r with folds := #[("budget", "\n".intercalate ls.toList)] ++ st }
 
 @[command_elab acResource] def elabResourceCmd : CommandElab := declaration elabResource resourcePanel
 @[command_elab acResourceWith] def elabResourceWithCmd : CommandElab :=
