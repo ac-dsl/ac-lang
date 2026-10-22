@@ -11,7 +11,7 @@ in `plans/`.
 `ac-helpers`. ac-lang is the language and one model-generic elaborator, with `Target` holding the
 definitions generated code is made of; ac-helpers holds lemmas and tactics; the model packages give
 the language its meaning. The priorities are security, then performance, then everything else
-(`../ac-core/AGENTS.md`, rule 0). Changes to what ac-core means need the user's agreement.
+(`../ac-core/AGENTS.md`, rule 0). Every change to ac-core needs the user's approval.
 
 ## Constraints (do not relitigate)
 
