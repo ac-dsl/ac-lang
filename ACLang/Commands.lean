@@ -26,17 +26,21 @@ namespace AcSpec
 
 open Lean Elab Command Meta ACLang.Elab
 
-/-- Run a command, then make the definitions it generated irreducible. -/
+/-- Run a command, certify what the classical converters it generated ask (`certifyAsks`), then
+make the definitions it generated irreducible. -/
 def sealed (k : CommandElab) : CommandElab := fun stx => do
   let before := (← getEnv).constants.map₂
   k stx
   let env ← getEnv
-  let ns ← liftTermElabM <| env.constants.map₂.foldl (init := pure #[]) fun acc n c => do
-    let .defnInfo d := c | acc
-    if before.contains n || isMatcherCore env n || isInstanceCore env n ||
-        getReducibilityStatusCore env n != .semireducible then acc
-    else if ← forallTelescope d.type fun _ b => pure b.isSort then acc
-    else return (← acc).push (mkIdent (`_root_ ++ n))
+  let news := env.constants.map₂.foldl (init := #[]) fun acc n c =>
+    if before.contains n || !(c matches .defnInfo _) then acc else acc.push n
+  news.forM fun n => liftTermElabM (certifyAsks n)
+  let ns ← liftTermElabM <| news.foldlM (init := #[]) fun acc n => do
+    let some (.defnInfo d) := env.find? n | return acc
+    if isMatcherCore env n || isInstanceCore env n ||
+        getReducibilityStatusCore env n != .semireducible then return acc
+    else if ← forallTelescope d.type fun _ b => pure b.isSort then return acc
+    else return acc.push (mkIdent (`_root_ ++ n))
   unless ns.isEmpty do elabCommand (← `(attribute [irreducible] $ns*))
 
 /-- **`model M`**: the model the file's specifications are written in — a model such as the
@@ -67,8 +71,11 @@ def resourcePanel (stx : Syntax) : CommandElabM Report := do
   let some ls ← leakageOf r.decl | return r
   return { r with folds := #[("leakage", "\n".intercalate ls.toList)] }
 
--- in the trivial cost model, absorbing anything costs nothing
-attribute [overhead] ACLang.overhead_trivial
+-- what converters cost: nothing in the trivial cost model; in queries, what they ask
+attribute [overhead] ACLang.overhead_trivial ACLang.overhead_asks AC.Converter.asksPer_id
+  AC.Converter.asksPer_relay AC.Converter.asksPer_comp AC.Converter.asksPer_parL
+  AC.Converter.asksPer_parR AC.Converter.asksPer_par AC.Converter.asksPer_act
+  AC.Converter.asksPer_absorbR AC.Converter.asksPer_absorbL AC.Converter.asksPer_world
 
 /-- A claim's report, with its budget folded beneath, and its strength in the cost models its
 assumptions are bounded in. -/

@@ -273,6 +273,43 @@ info: strength of twice_secure
 #guard_msgs in
 #strength twice_secure in CostModel.trivial
 
+-- #region queries
+/-- Each generated converter's questions are certified: the reduction asks one per question. -/
+example : ring_eps.rho.AsksPer 1 := ring_eps.rho.asks
+
+/-- A bound on `eps` against distinguishers asking at most `q` questions. -/
+@[discharges same_bell] theorem same_bell_queries : Strength queries eps fun q => (q : ℝ) / 2 ^ 128 :=
+  fun q D _ => by rw [same_bell_zero]; positivity
+
+/--
+info: strength of ring_eps
+  in queries
+    bound   b ↦ ↑b / 2 ^ 128
+    at b = 2 ^ 64: ε ≤ 2^-64 (64 bits), in floating point
+-/
+#guard_msgs in
+#strength ring_eps in queries at b := 2 ^ 64
+
+protocol thrice := ring_eps ; ring_again
+claim thrice_secure : [ bell : BELL ] -[ thrice ]-> bell : BELL
+
+/--
+info: strength of thrice_secure
+  in CostModel.trivial
+    bound   b ↦ 0
+  in queries
+    bound   b ↦ ↑b / 2 ^ 128
+-/
+#guard_msgs in
+#strength thrice_secure
+
+strength thrice_secure in queries
+-- #endregion
+
+/-- info: 'ACLangTest.Editor.thrice_secure.strength' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms thrice_secure.strength
+
 /-- error: `n` is neither the budget `b` nor a parameter of the claim -/
 #guard_msgs in
 #strength ring_eps at n := 3

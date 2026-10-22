@@ -23,6 +23,7 @@ assumptions is stated in. Claim panels show the same, folded.
 -/
 import ACLang.Editor.Budget
 import ACLang.Target.Cost.Basic
+import ACLang.Target.Cost.Queries
 
 namespace ACLang.Elab
 
@@ -33,17 +34,74 @@ open Lean Elab Command Meta
 /-- Every theorem tagged `@[overhead]`. -/
 initialize overheadExt : Registry Unit ← mkRegistry id
 
-/-- **`@[overhead]`**: the theorem says what absorbing a converter costs, `Overhead M α t`. -/
+/-- **`@[overhead]`**: a fact the strength search may use — what absorbing a converter costs
+(`Overhead M α t`), or what a cost model needs to know of a converter (`α.AsksPer k`). -/
 syntax (name := overhead) &"overhead" : attr
 
 initialize registerBuiltinAttribute {
   name := `overhead
-  descr := "a theorem saying what absorbing a converter into a distinguisher costs"
+  descr := "a fact about what converters cost, for #strength"
   add := fun decl _ _ => do
-    unless (← getConstInfo decl).type.getForallBody.isAppOf ``ACLang.Overhead do
-      throwError "`{decl}` does not conclude `Overhead M α t`"
+    unless ← Meta.MetaM.run' (Meta.isProp (← getConstInfo decl).type) do
+      throwError "`{decl}` is not a theorem"
     modifyEnv (overheadExt.addEntry · (decl, ()))
 }
+
+/-! ## Certificates: what classical code asks -/
+
+/-- How often `c` occurs in `e`. -/
+partial def occurrences (c : Name) : Expr → Nat
+  | .const n _ => if n == c then 1 else 0
+  | .app f a => occurrences c f + occurrences c a
+  | .lam _ t b _ | .forallE _ t b _ => occurrences c t + occurrences c b
+  | .letE _ t v b _ => occurrences c t + occurrences c v + occurrences c b
+  | .mdata _ e | .proj _ _ e => occurrences c e
+  | _ => 0
+
+/-- **How many questions a handler asks at most**, read off its term: each `Eff.query` once, the
+alternatives of its `match` apart. `none` when it loops. -/
+def queriesIn (h : Expr) : MetaM (Option Nat) := do
+  if [``List.forM, ``ForIn.forIn, ``ForM.forM].any (occurrences · h > 0) then return none
+  lambdaTelescope h fun _ body => do
+    let body := body.headBeta
+    let count := occurrences ``ACLang.Eff.query
+    let some f := body.getAppFn.constName? | return some (count body)
+    let some info := getMatcherInfoCore? (← getEnv) f | return some (count body)
+    let start := info.numParams + 1 + info.numDiscrs
+    return some ((body.getAppArgs.extract start (start + info.numAlts)).foldl (fun m a => max m (count a)) 0)
+
+register_option acspec.certify : Bool := {
+  defValue := true
+  descr := "certify what each generated classical converter asks, for the queries cost model"
+}
+
+/-- **Certify what a classical converter asks**: `N.asks : N.AsksPer k`, `k` read off its handler,
+proved by its code, and tagged `@[overhead]`. Nothing is declared if the proof does not go through. -/
+def certifyAsks (N : Name) : TermElabM Unit := do
+  unless acspec.certify.get (← getOptions) do return
+  let ci ← getConstInfo N
+  let some v := ci.value? | return
+  let ok ← forallTelescope ci.type fun xs _ => lambdaTelescope v fun _ body => do
+    unless body.isAppOf ``ACLang.CIface.Handler.conv do return none
+    let some H := body.appArg!.getAppFn.constName? | return none
+    let some hv := (← getConstInfo H).value? | return none
+    let some k ← queriesIn hv | return none
+    let lhs := mkAppN (← mkConstWithLevelParams N) xs
+    let goal ← mkAppM ``AC.Converter.AsksPer #[lhs, mkNatLit k]
+    let mv ← mkFreshExprMVar goal
+    let tacs : Array (TSyntax `tactic) := #[← `(tactic| unfold $(mkIdent N):ident),
+      ← `(tactic| refine ACLang.CIface.Handler.conv_asksPer _ _ ?_), ← `(tactic| intro j q v),
+      ← `(tactic| unfold $(mkIdent H):ident), ← `(tactic| first | (split <;> simp) | simp | cases j)]
+    try
+      let gs ← Term.withoutErrToSorry <| Tactic.run mv.mvarId! (tacs.forM Tactic.evalTactic)
+      unless gs.isEmpty do return none
+    catch _ => return none
+    let val ← instantiateMVars mv
+    if val.hasMVar || val.hasSyntheticSorry then return none
+    return some (← mkForallFVars xs goal, ← mkLambdaFVars xs val)
+  let some (type, value) := ok | return
+  addDecl (.thmDecl { name := N ++ `asks, levelParams := ci.levelParams, type, value })
+  modifyEnv (overheadExt.addEntry · (N ++ `asks, ()))
 
 /-! ## Reading an error -/
 
@@ -80,9 +138,11 @@ def mkAppHere (thm : Name) (args : Array Expr) : MetaM Expr := do
 /-- A cost model's budgets. -/
 def budgetOf (M : Expr) : MetaM Expr := mkAppM ``ACLang.CostModel.Budget #[M]
 
-/-- **Find an overhead**: a proof of `goal`, `Overhead M α ?t`, from the `@[overhead]` theorems,
-chaining through their `Overhead` hypotheses; its other hypotheses are left, as side conditions. -/
-partial def findOverhead (goal : Expr) (depth : Nat := 8) : MetaM (Option (Expr × Array Expr)) := do
+/-- **Find a fact**: a proof of `goal` — `Overhead M α ?t`, `α.AsksPer ?k`, … — from the
+`@[overhead]` theorems, chaining through their hypotheses; what nothing proves is left, as an
+obligation. A converter no theorem is about is read through its definition, down to what one is
+about: a protocol, to its parties' converters. -/
+partial def findFact (goal : Expr) (depth : Nat := 16) : MetaM (Option (Expr × Array Expr)) := do
   if depth == 0 then return none
   for (thm, _) in (overheadExt.getState (← getEnv)).toList do
     let r? ← commitWhenSome? do
@@ -90,14 +150,22 @@ partial def findOverhead (goal : Expr) (depth : Nat := 8) : MetaM (Option (Expr 
       let mut left := #[]
       for h in hs do
         let ty ← instantiateMVars (← inferType h)
-        if ty.isAppOf ``ACLang.Overhead then
-          let some (q, more) ← findOverhead ty (depth - 1) | return none
-          unless ← isDefEq h q do return none
-          left := left ++ more
-        else if ← isProp ty then left := left.push h
+        unless ← isProp ty do continue
+        match ← findFact ty (depth - 1) with
+        | some (q, more) => if ← isDefEq h q then left := left ++ more else left := left.push h
+        | none => left := left.push h
       return some (p, left)
     if r?.isSome then return r?
-  return none
+  -- through the converter's definition, unless it is classical code: that is what certificates are for
+  let args := goal.getAppArgs
+  if args.size < 2 then return none
+  let α := args[args.size - 2]!
+  let some α' ← withTransparency .all (unfoldDefinition? α) | return none
+  if α'.getAppFn.isConstOf ``ACLang.CIface.Handler.conv then return none
+  let some (q, more) ← findFact (mkAppN goal.getAppFn (args.set! (args.size - 2) α')) (depth - 1)
+    | return none
+  -- a proof about the definition's body is one about the definition, sealed or not
+  return some (← mkExpectedTypeHint q goal, more)
 
 /-- Obligations: what nothing provides, as metavariables. -/
 abbrev WalkM := StateRefT (Array Expr) MetaM
@@ -116,7 +184,7 @@ def strengthGoal (M ε : Expr) (n : Name := `f) : MetaM Expr := do
 def overheadOf (M α : Expr) : WalkM Expr := do
   let B ← budgetOf M
   let goal ← mkAppHere ``ACLang.Overhead #[M, α, ← mkFreshExprMVar (← mkArrow B B) (userName := `t)]
-  if let some (p, left) ← findOverhead goal then
+  if let some (p, left) ← findFact goal then
     modify (· ++ left)
     return p
   obligation goal `overhead
@@ -127,7 +195,7 @@ def isZeroLit (e : Expr) : Bool :=
 
 /-- The innermost absorption into `D`: a subterm `α.comp D`. -/
 def absorbedInto (D body : Expr) : Option Expr :=
-  body.find? fun e => e.isAppOf ``AC.Converter.comp && e.appArg! == D
+  body.find? fun e => e.isApp && e.isAppOf ``AC.Converter.comp && e.appArg! == D
 
 mutual
 
@@ -141,7 +209,7 @@ partial def fill (M h : Expr) : WalkM Unit := do
     -- a family of overheads, one per number of copies
     let r? ← forallTelescope ty fun ns body => do
       unless body.isAppOf ``ACLang.Overhead do return none
-      let some (p, left) ← findOverhead body | return none
+      let some (p, left) ← findFact body | return none
       return some (← mkLambdaFVars ns p, left)
     match r? with
     | some (p, left) => if ← isDefEq h p then modify (· ++ left) else modify (·.push h)
@@ -188,12 +256,21 @@ partial def walk (M ε : Expr) : WalkM Expr := do
 
 end
 
-/-- A sum with its literal `0` terms dropped. -/
-partial def dropZeros (e : Expr) : Expr :=
-  if e.isAppOfArity ``HAdd.hAdd 6 then
-    let (a, b) := (dropZeros (e.getArg! 4), dropZeros (e.getArg! 5))
-    if isZeroLit a then b else if isZeroLit b then a else mkAppN e.appFn!.appFn! #[a, b]
-  else e
+/-- A bound, tidied for reading: closed counts computed, and `0 + x`, `x * 1` and the like reduced. -/
+def tidy (e : Expr) : MetaM Expr := do
+  let e ← Core.betaReduce (← instantiateMVars e)
+  Meta.transform e (post := fun e => do
+    if !e.hasFVar && !e.hasMVar && !e.isRawNatLit && (← isDefEq (← inferType e) (mkConst ``Nat)) then
+      if let some n := (← whnf e).rawNatLit? then return .done (mkNatLit n)
+    let isLit (k : Nat) (x : Expr) := isZeroLit x && k == 0 ||
+      (x.isAppOfArity ``OfNat.ofNat 3 && x.appFn!.appArg!.rawNatLit? == some k) || x.rawNatLit? == some k
+    if e.isAppOfArity ``HAdd.hAdd 6 then
+      if isLit 0 (e.getArg! 4) then return .done (e.getArg! 5)
+      if isLit 0 (e.getArg! 5) then return .done (e.getArg! 4)
+    if e.isAppOfArity ``HMul.hMul 6 then
+      if isLit 1 (e.getArg! 4) then return .done (e.getArg! 5)
+      if isLit 1 (e.getArg! 5) then return .done (e.getArg! 4)
+    return .done e)
 
 /-- **Name what is owed** by what it is owed for: `bound_eps : Strength M eps f_eps`,
 `overhead_ρ : Overhead M ρ t_ρ`. -/
@@ -244,13 +321,19 @@ partial def evalFloat (e : Expr) : MetaM (Option Float) := do
     let e' ← whnf e
     if e' != e then evalFloat e' else return none
 
+/-- A non-negative number, to two decimals. -/
+def fmt2 (x : Float) : String :=
+  let n := (x * 100).round.toUInt64.toNat
+  if n % 100 == 0 then toString (n / 100) else
+    s!"{n / 100}.{if n % 100 < 10 then "0" else ""}{n % 100}"
+
 /-- A bound, in bits. -/
 def bitsOf (x : Float) : String :=
   if x ≤ 0 then "0: perfect"
-  else if x ≥ 1 then s!"{x}: no security"
+  else if x ≥ 1 then s!"{fmt2 x}: no security"
   else
     let k := -Float.log2 x
-    s!"2^-{(k * 100).round / 100} ({k.floor.toUInt64} bits)"
+    s!"2^-{fmt2 k} ({k.floor.toUInt64} bits)"
 
 /-! ## The report -/
 
@@ -301,12 +384,12 @@ def strengthLines (c : Name) (M? : Option Term) (at_ : Array (Name × Term) := #
             instantiateMVars M
         let (p, owed) ← (walk M ε).run #[]
         nameOwed owed
-        let ok ← try check p; pure true catch _ => pure false
+        let ok ← try withTransparency .all (check p); pure true catch _ => pure false
         let f ← boundOf p
         let names ← sets.mapM fun x => return toString (← x.fvarId!.getUserName).eraseMacroScopes
         let pre := if sets.isEmpty then "" else s!"{" ".intercalate names.toList} ↦ "
         let bound ← withLocalDeclD `b (← budgetOf M) fun b => do
-          return s!"{pre}b ↦ {← ppExpr (dropZeros (← Core.betaReduce (f.beta #[b])))}"
+          return s!"{pre}b ↦ {← ppExpr (← tidy (f.beta #[b]))}"
         out := out ++ #[s!"  in {← ppExpr M}", s!"    bound   {bound}"]
         unless ok do out := out.push "    (the bound did not check: report this)"
         for o in owed do
