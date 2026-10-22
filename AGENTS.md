@@ -10,7 +10,8 @@ in `plans/`.
 `ac-core` ← `ac-lang` ← `ac-helpers`; `ac-classical` and `ac-quantum` depend on `ac-lang` +
 `ac-helpers`. ac-lang is the language and one model-generic elaborator, with `Target` holding the
 definitions generated code is made of; ac-helpers holds lemmas and tactics; the model packages give
-the language its meaning. ac-core changes only by agreement with the user.
+the language its meaning. The priorities are security, then performance, then everything else
+(`../ac-core/AGENTS.md`, rule 0). Changes to what ac-core means need the user's agreement.
 
 ## Constraints (do not relitigate)
 
@@ -20,7 +21,7 @@ the language its meaning. ac-core changes only by agreement with the user.
   `AC.AdvConstructs`) against a class of distinguishers. Errors may be computed with and bounded; a
   bound on an error is not a security statement. Today's
   `Strength`-valued `c.strength` and `@[discharges]` violate this: `plans/security-is-core.md`.
-- **Proof time over compile time.** No precompiles; a thin elaborator, meaning in `Target`. Generated
+- **Proof time over compile time** (rule 0's performance, applied here). No precompiles; a thin elaborator, meaning in `Target`. Generated
   definitions are sealed (irreducible after their command); proofs must not unfold them to morphisms.
 - **Terse, literate code**; LOC matters. Module headers carry the prose; one manual (in ac-lang); model
   packages document only their model's meaning.
