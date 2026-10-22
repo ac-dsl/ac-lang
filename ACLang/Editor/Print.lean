@@ -110,17 +110,21 @@ partial def printConst (params : Array Expr) (c : Name) (fn : Expr) (args : Arra
 
 end
 
-/-- A claim's simulator and errors, printed: what its statement — `c.statement`, under the claim's
-parameters — says of them, whatever the statement's kind (`Constructs`, `ConstructsAgainst`,
+/-- **A claim's simulator and errors** (`k xs sim εa εs`), under the claim's parameters `xs`: what
+its statement `c.statement` says of them, whatever its kind (`Constructs`, `ConstructsAgainst`,
 `AdvConstructs`, `UCAdaptiveConstructs`, each ending in the simulator and the two errors). -/
-def claimParts (c : Name) : MetaM (Option (Format × Format × Format)) := do
+def withClaimParts {α : Type} (c : Name) (k : Array Expr → Expr → Expr → Expr → MetaM α) :
+    MetaM (Option α) := do
   let some v := ((← getEnv).find? (c ++ `statement)).bind (·.value?) | return none
   lambdaTelescope v fun xs body => do
     -- a pipeline claim's statement is what its proof concludes
     let q := if body.isAppOf ``ACLang.concl then body.getAppArgs[1]! else body
     let args := q.getAppArgs
     unless args.size ≥ 3 do return none
-    let part (k : Nat) := return (← printAt xs args[args.size - k]!).1
-    return some (← part 3, ← part 2, ← part 1)
+    some <$> k xs args[args.size - 3]! args[args.size - 2]! args[args.size - 1]!
+
+/-- A claim's simulator and errors, printed. -/
+def claimParts (c : Name) : MetaM (Option (Format × Format × Format)) :=
+  withClaimParts c fun xs sim ea es => return ((← printAt xs sim).1, (← printAt xs ea).1, (← printAt xs es).1)
 
 end ACLang.Elab

@@ -55,7 +55,7 @@ def desiderata (src : String) : Array String := Id.run do
   return out
 
 /-- Text with the current namespace dropped from the names in it. -/
-def relText (s : String) : CommandElabM String := do
+def relText {m : Type → Type} [Monad m] [MonadResolveName m] (s : String) : m String := do
   let ns ← getCurrNamespace
   return if ns.isAnonymous then s else s.replace (toString ns ++ ".") ""
 

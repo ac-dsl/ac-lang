@@ -233,9 +233,15 @@ initialize claimExt : Registry (Syntax × Syntax × ClaimKind) ←
 
 /-! ## Assumptions -/
 
+/-- Every assumption declared so far: its error, and its two resources. -/
+initialize assumptionExt : Registry (Name × Syntax × Syntax) ←
+  mkRegistry fun (e, x, y) => (e, forImport x, forImport y)
+
 /-- **Elaborate `assumption a : eps := X ~[eps] Y`**. -/
 def elabAssumption (stx : Syntax) : CommandElabM Unit := do
   let eps : Ident := ⟨stx[3]!⟩
+  let ns ← getCurrNamespace
+  modifyEnv (assumptionExt.addEntry · (ns ++ stx[1]!.getId, (ns ++ eps.getId, stx[5]!, stx[9]!)))
   unless stx[7]!.getId == eps.getId do throwErrorAt stx[7]! "the error is named `{eps.getId}`"
   let r : Comp := .leaf `_ stx[5]!
   let (x, y) := (← r.world, ← (Comp.leaf `_ stx[9]!).world)

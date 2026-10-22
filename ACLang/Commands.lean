@@ -19,6 +19,7 @@ import ACLang.Adaptive.Elab.Claim
 import ACLang.Adaptive.Elab.Pipeline
 import ACLang.Editor.Panel
 import ACLang.Editor.Leakage
+import ACLang.Editor.Budget
 
 namespace AcSpec
 
@@ -55,6 +56,12 @@ def resourcePanel (stx : Syntax) : CommandElabM Report := do
   let some ls ← leakageOf r.decl | return r
   return { r with folds := #[("leakage", "\n".intercalate ls.toList)] }
 
+/-- A claim's report, with its budget folded beneath. -/
+def claimPanel (stx : Syntax) : CommandElabM Report := do
+  let r ← claimReport stx
+  let ls ← liftTermElabM <| budget r.decl
+  return { r with folds := #[("budget", "\n".intercalate ls.toList)] }
+
 @[command_elab acResource] def elabResourceCmd : CommandElab := declaration elabResource resourcePanel
 @[command_elab acResourceWith] def elabResourceWithCmd : CommandElab :=
   declaration elabResourceWith resourcePanel
@@ -75,10 +82,10 @@ def resourcePanel (stx : Syntax) : CommandElabM Report := do
   if stx[10]!.getNumArgs > 0 then
     let tComp := stx[9]!
     elabAdvClaim stx (← readRes stx[3]!) (.leaf tComp[0]!.getId tComp[2]!) tComp
-  else elabClaim stx) claimReport
+  else elabClaim stx) claimPanel
 @[command_elab acProtocolPipe] def elabProtocolPipeCmd : CommandElab :=
   declaration elabProtocolPipe (plainReport "protocol" ["protocol"])
 @[command_elab acClaimPipe] def elabClaimPipeCmd : CommandElab :=
-  declaration (elabClaimPipe advSteps) claimReport
+  declaration (elabClaimPipe advSteps) claimPanel
 
 end AcSpec

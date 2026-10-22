@@ -197,6 +197,48 @@ where
       reply out.E.Rang n
 -- #endregion
 
+/--
+info: budget of twice_secure
+  steps
+    ring_secure   exact      sorry    ring_secure.holds
+    ring_again    exact      proved   ring_again.holds
+                                      needs ring_again.statement
+  total
+    security      D ↦ 0 + 0
+    availability  D ↦ 0 + 0
+  no assumption over 2 steps; 1 of 2 proved; 1 side condition
+-/
+#guard_msgs in
+#budget twice_secure
+
+-- #region budget
+/-- `BELL` is as far from itself as anything is: nowhere. -/
+@[discharges same_bell] theorem same_bell_zero (D) : eps D = 0 := by
+  unfold eps; simp [AC.dist]
+
+/--
+info: budget of ring_eps
+  steps
+    ring_eps   D ↦ eps (D ↩ ring_eps.rho)   [lifts same_bell]   open
+  total
+    security      D ↦ eps (D ↩ ring_eps.rho)
+    availability  D ↦ 0
+  1 assumption over 1 step; 0 of 1 proved; no side condition
+  assumptions
+    same_bell   eps   this file   discharged by same_bell_zero
+-/
+#guard_msgs in
+#budget ring_eps
+-- #endregion
+
+/-- error: `nope` is not an assumption -/
+#guard_msgs in
+@[discharges nope] theorem not_one : True := trivial
+
+/-- error: the theorem does not mention `eps`, the error `same_bell` names -/
+#guard_msgs in
+@[discharges same_bell] theorem unrelated : True := trivial
+
 protocol ringC where
   assumes bell : BELL
   builds  bell : BELL
