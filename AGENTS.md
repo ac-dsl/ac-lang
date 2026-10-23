@@ -91,6 +91,20 @@ its `AGENTS.md`).
 - **`scheme` cost syntax** (`alg : … costs t`), once a time model exists (see below).
 - Bits are a Float display; an exact form (a `Real.logb` lemma per bound) only if someone asks.
 
+**From ac-schnorr** (2026-10-24; `../ac-schnorr/AGENTS.md`, findings F1–F9). The channel's bits
+show (`#strength … at`); fixed on the way: `with`-resources on their base's faces (F1), branching
+certificates (F4), parametrized discharges and evaluation (F7). Open:
+- **F2**: where a `scheme` is in use (or a section variable has a parameter's name), a reference
+  supplies a parameter named like it twice (`RO (D R : Type)`, `CHANNEL (M : Type)`, `BOX T`).
+- **F3**: `c || c` and `c ^ t` over a *pipeline* claim fail in the generated proof: at `‖` the
+  composite blockers do not close by `sysq`; at `^`, `pow_comp` needs the sealed composite blocker
+  (`c.zeta`) unfolded. (ac-schnorr's `duplex`, `fleet`.)
+- **F6**: generated pipeline proofs take the setting's unused instances (`unusedSectionVars`).
+- **F8**: a discharge whose instance argument the claim's context cannot supply is accepted with the
+  instance a metavariable; the figure is then silently "not a number". Reject it, or owe it by name.
+- **F9** (cosmetic): `bitsOf` rounds the exponent but floors the bits ("2^-79 (78 bits)").
+- The `par` overhead (above) costs Schnorr's channel a factor 4 in the budget.
+
 ## Requirements on model packages
 
 A model package (ac-classical, ac-quantum, …) must provide:
@@ -105,8 +119,10 @@ A model package (ac-classical, ac-quantum, …) must provide:
   a property of how a distinguisher is *written*: `Within D b` says `D` is `≈` the denotation of a
   program within `b`, so the budget classes are ac-core distinguisher classes. **Not** a costed model
   `X → PMF (Y × Cost)`: its unit is not terminal, so it is not an `AC.Model`. For the classical
-  model, the program language is VCVio (`plans/vcvio-cost.md`). The hook is
-  `ACLang/Target/Cost/Defs.lean`.
+  model, the program language is VCVio (`plans/vcvio-cost.md`): ac-classical's `vcvQueries`
+  counts queries only, so a computational assumption has no true numeric bound there; bounds are
+  reductions', and figures come from a declared estimate (`@[conjecture]`, display only). The hook
+  is `ACLang/Target/Cost/Defs.lean`.
 - **Overhead facts** `@[overhead] theorem … : Overhead M α t` for what its cost model cannot read
   structurally: generated converters (`N`, `c.rho`, simulators) and the structural combinators
   (`parL`, `parR`, `relay`, `comp`, `absorbR`/`absorbL`, worlds), as `Queries.lean` does for queries.
@@ -119,16 +135,18 @@ A model package (ac-classical, ac-quantum, …) must provide:
 
 ## Pending elsewhere
 
-- **ac-classical:** VCVio as a dependency, the denotation bridge, its cost models:
-  `plans/vcvio-cost.md`.
+- **ac-classical:** the VCVio cost model `vcvQueries` landed (`plans/vcvio-cost.md`, subtasks
+  1–7); `../ac-schnorr` is its end-to-end use (subtask 8, with Schnorr instead of the computational
+  pad).
 - **ac-otp:** the example driving the stack; its findings land in the `AGENTS.md` they concern.
   Phase 5 (the pad's claim in the language): proved, 2026-10-23, at ~5 times the hand cost (above).
 - **ac-quantum:** the repo does not exist yet.
 - **Packaging:** the `path = "../…"` requires and `packagesDir` lines in the dependents' lakefiles
   become git requires once ac-lang is published. ac-lang keeps a KlPMF test fixture, because
   ac-classical depends on ac-lang (a cycle otherwise); drop it if that ever changes.
-- **Old repos** (`AC_DSL`, `AC_BB84`, `AC_Schnorr`) are reference material; porting BB84 or Schnorr
-  onto the stack has not been planned.
+- **ac-schnorr:** AC_Schnorr ported (2026-10-24): the channel's bits from theorems; the step claims'
+  proofs are pending there.
+- **Old repos** (`AC_DSL`, `AC_BB84`, `AC_Schnorr`) are reference material; BB84 is not ported.
 
 ## Checking work
 

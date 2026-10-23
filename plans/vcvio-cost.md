@@ -1,6 +1,6 @@
 # Plan: the classical cost model, from VCVio
 
-**Status:** subtasks 1–6 landed (2026-10-23, Claude; ac-classical `b6f80d5`, `a9e6acb`; ac-lang
+**Status:** subtasks 1–8 landed; 9 (docs) with this commit. Subtasks 1–6 landed (2026-10-23, Claude; ac-classical `b6f80d5`, `a9e6acb`; ac-lang
 `a12ee34`/`77c9f55`); 7 is replaced by an RO-free test and Schnorr's discharge (`../ac-schnorr`), 8–9
 in progress. **Depends on:** `security-is-core.md` subtasks 1–4, before subtasks 5–8
 here; subtasks 1–4 here can start now. **Touches:** mostly `../ac-classical`, plus small hooks in
@@ -102,14 +102,14 @@ operations, hash or PRG evaluations) are oracles that charge their cost. Polynom
   `simulateQ_run_of_step`), tagged `@[overhead]`. Generated converters get theirs through subtask 4;
   they replace or extend ac-lang's `certifyAsks` for these models. *Done when* `#strength` on a test
   claim in `vcvQueries` has no owed overhead.
-- [~] **7. Assumptions from VCVio games.** (Claude, 2026-10-23: Schnorr's EUF-CMA, in `../ac-schnorr`) A VCVio advantage bound packaged in
+- [x] **7. Assumptions from VCVio games.** (`../ac-schnorr` `0ca17d5`: `euf_vcv`, Schnorr's EUF-CMA through Pointcheval–Stern; the games layer is ac-classical's `ACClassical.VCVio.Game`, `5aaa8e1`) A VCVio advantage bound packaged in
   `security-is-core.md`'s assumption form, `∀ b, AC.Secure (M.cls b) X id Y id (fun _ => f b)`. Do one
   (a PRG, or DLog after `security_dlog`) in `ACClassicalTest`. *Done when* it is tagged
   `@[discharges]` and accepted.
-- [~] **8. End to end** (Claude, 2026-10-23: Schnorr's channel, in `../ac-schnorr`): a claim using that assumption whose `c.strength` is an
+- [x] **8. End to end** (`../ac-schnorr` `0ca17d5`: `sign_then_verify_secure.strength` against `vcvQueries`, 28 bits at 2^64 queries under the Pollard-rho conjecture): a claim using that assumption whose `c.strength` is an
   `AC.ConstructsAgainst` against `vcvCost`'s classes. The computational pad of `../ac-otp` is the
   intended example. *Done when* that builds under the default heartbeat limit.
-- [ ] **9. Docs**: ac-classical's module headers and `AGENTS.md` say what each cost model means, and
+- [x] **9. Docs** (module headers, both `AGENTS.md`): ac-classical's module headers and `AGENTS.md` say what each cost model means, and
   the ac-lang manual's §11 example uses one. Update both `AGENTS.md` (ac-lang's "A cost model"
   bullet). *Done when* `./build.sh test` passes.
 
