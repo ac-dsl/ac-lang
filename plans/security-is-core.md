@@ -56,28 +56,28 @@ Route **R2** (later, subtask 7): steps proved only against a class, composed by 
 
 ## Subtasks
 
-- [x] (COMMIT) **1. Classes.** In `Target/Cost/Defs.lean`: `CostModel.cls M b : Set (Distinguisher P)`, and
+- [x] (fe196ae) **1. Classes.** In `Target/Cost/Defs.lean`: `CostModel.cls M b : Set (Distinguisher P)`, and
   `Overhead` restated through it. Keep the definition, but add `Overhead.mem`: `D ∈ M.cls b →
   α.comp D ∈ M.cls (t b)`, which is literally the shape of `seq`'s `cs`/`ca` and `par`'s
   hypotheses. Docstrings say that a class is ac-core's `𝒟` and an overhead is a closure hypothesis.
   *Done when* it builds and the module header says so.
-- [x] (COMMIT) **2. Demote `Strength`.** Rename it `ErrBound` (or keep the name, but make it internal). Its
+- [x] (fe196ae) **2. Demote `Strength`.** Rename it `ErrBound` (or keep the name, but make it internal). Its
   docstring: "a bound on an error over the classes of `M`; not a security statement". The lemmas of
   `Target/Cost/Basic.lean` stay, as error algebra. *Done when* no user-facing command or doc calls it
   "strength" or "security".
-- [x] (COMMIT) **3. `c.strength` is an ac-core statement.** `declareStrength` builds
+- [x] (fe196ae) **3. `c.strength` is an ac-core statement.** `declareStrength` builds
   `∀ b, AC.ConstructsAgainst (M.cls b) (M.cls b) … (fun _ => fa b) (fun _ => fs b)` from the claim's
   proof, by `AC.ConstructsAgainst.mono`, with `fa` and `fs` from the existing walk. The availability
   error goes through the same walk (fixes V2). Owed facts stay hypotheses, as today. *Done when*
   `#check @c.strength` in the tests shows `AC.ConstructsAgainst` and the `#guard_msgs` outputs are
   updated.
-- [x] (COMMIT) **4. Assumptions as ε-2-cells.** `@[discharges a]` accepts a theorem concluding
+- [x] (fe196ae) **4. Assumptions as ε-2-cells.** `@[discharges a]` accepts a theorem concluding
   `∀ b, AC.Secure (M.cls b) X (Converter.id _) Y (Converter.id _) (fun _ => f b)`: `Y` is `X`'s ideal,
   with the identity protocol and simulator. Prove once `secure_id_iff : AC.Secure 𝒟 X id Y id (fun _ =>
   c) ↔ ∀ D ∈ 𝒟, eps D ≤ c` (by `sysq`; mind the argument order of `dist`), so the walk can use it.
   Reject, with a message, a discharge that concludes anything else. *Done when* the budget test
   discharges an assumption this way and the old form is rejected.
-- [x] (COMMIT) **5. Adaptive claims.** The ac-core side is done (agreed with the user, 2026-10-22):
+- [x] (fe196ae) **5. Adaptive claims.** The ac-core side is done (agreed with the user, 2026-10-22):
   `AC.AdvConstructs` is now `AC.AdvConstructsAgainst` at HLM's availability class, and
   `AC.AdvConstructs.restrict h 𝒟 ha hs` gives
   `AdvConstructsAgainst (respecting ℓ (· = ∅) Z ∩ 𝒟 Z) (𝔄.restrict 𝒟) … εa' εs'` from bounds on `𝒟`
@@ -86,7 +86,7 @@ Route **R2** (later, subtask 7): steps proved only against a class, composed by 
   fs b)`, by `restrict` (so `M.cls b` must be a `DClass`: one class per adversarial interface). The
   error walk runs per honest set `X`. *Done when* `strength` works for an adaptive test claim.
   `uc` claims (`UCAdaptiveConstructs`) still fix their classes: document them as unsupported.
-- [x] (COMMIT) **6. A guard, so this cannot regress.** Every theorem ac-lang *declares* (claim proofs,
+- [x] (fe196ae) **6. A guard, so this cannot regress.** Every theorem ac-lang *declares* (claim proofs,
   `c.strength`, the programmed readings) is checked at declaration to conclude, after its binders,
   one of the ac-core constants of the rule. On anything else it raises an internal error naming the
   declaration. Add one test per declaring command. *Done when* a deliberately wrong declaration in a
@@ -101,7 +101,7 @@ Route **R2** (later, subtask 7): steps proved only against a class, composed by 
   `∀ b, ConstructsAgainst (M.cls b) (M.cls b) … (fun _ => e b)` with `e : M.Budget → ℝ`? Its `seq`
   needs the first step at two budgets (availability at `ta b`, security at `ts b`), which a
   `ConstructsAgainst` built from two instances of `∀ b, …` provides.
-- [x] (COMMIT) **8. Docs.** Manual §11 rewritten: a claim's strength is the claim against the distinguishers
+- [x] (fe196ae) **8. Docs.** Manual §11 rewritten: a claim's strength is the claim against the distinguishers
   within a budget, an ac-core statement; the bound printed by `#strength` is its error. Splice
   `c.strength`'s type, not `Strength`. Update `AGENTS.md` (the rule goes under Constraints). *Done
   when* `./build.sh test` passes, doc check included.
