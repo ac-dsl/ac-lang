@@ -10,8 +10,10 @@ through a pipeline for each step it is made of:
 - each assumption: discharged, by a theorem tagged `@[discharges a]`, or not.
 
 An assumption's error is the exact distance between its two resources: nothing says it is small. A
-theorem that bounds it is tagged **`@[discharges a]`**. Unlike a claim's proof, its shape cannot be
-read off a type, since a bound may be anything; it is checked only to mention `a`'s error.
+theorem that bounds it is tagged **`@[discharges a]`**, and it must say so in the core's terms: it
+concludes `AC.Secure 𝒟 X (Converter.id _) Y (Converter.id _) ε`, `a`'s second resource secure as its
+first's ideal, with nothing to build and nothing to simulate, against a class `𝒟` — every
+distinguisher, or a cost model's `M.cls b` for every budget `b`. Anything else is rejected.
 
 A step whose resources are its assumption's two resources **lifts** the assumption — it turns a
 statement about resources into a step a pipeline can use — and the budget says so: that is a fine
@@ -40,17 +42,37 @@ def findAssumption (n : Name) : CoreM (Option (Name × Name × Syntax × Syntax)
     | ns@(.str p _) | ns@(.num p _) => ((m.find? (ns ++ n)).map (ns ++ n, ·)).orElse fun _ => go p
   return go (← getCurrNamespace)
 
-/-- **`@[discharges a]`**: the theorem bounds the assumption `a`'s error. -/
+/-- Is `e` `Converter.id _`? -/
+def isIdConv (e : Expr) : Bool := e.isAppOf ``AC.Converter.id
+
+/-- **Does `thm` discharge the assumption with error `eps`?** Its conclusion, after its binders, must
+be `AC.Secure 𝒟 X id Y id ε` with `X`, `Y` the assumption's resources: `eps` is the distance
+between them. -/
+def checkDischarge (thm eps : Name) (a : Name) : MetaM Unit := do
+  forallTelescope (← getConstInfo thm).type fun _ b => do
+    let args := b.getAppArgs
+    unless b.isAppOf ``AC.Secure && args.size ≥ 6 && isIdConv args[args.size - 4]! &&
+        isIdConv args[args.size - 2]! do
+      throwError "a discharge of `{a.getString!}` concludes `AC.Secure 𝒟 X (AC.Converter.id _) Y \
+        (AC.Converter.id _) ε`: its two resources, with nothing to build and nothing to simulate"
+    let (X, Y) := (args[args.size - 5]!, args[args.size - 3]!)
+    let e ← mkConstWithFreshMVarLevels eps
+    let n := (← lambdaTelescope ((← getConstInfo eps).value?.getD e) fun xs _ => pure xs.size) - 1
+    let (ms, _, _) ← forallMetaBoundedTelescope (← inferType e) n
+    let ok ← withTransparency .all <| withLocalDeclD `D (← whnfR (← inferType (mkAppN e ms))).bindingDomain!
+      fun D => do try isDefEq (mkApp (mkAppN e ms) D) (← mkAppM ``AC.dist #[D, X, Y]) catch _ => pure false
+    unless ok do throwError "the theorem is about other resources than `{a.getString!}`'s"
+
+/-- **`@[discharges a]`**: the theorem bounds the assumption `a`'s error, as a security statement. -/
 syntax (name := discharges) &"discharges " ident : attr
 
 initialize registerBuiltinAttribute {
   name := `discharges
-  descr := "a theorem bounding an assumption's error"
+  descr := "a theorem bounding an assumption's error, as an ac-core security statement"
   add := fun decl stx _ => do
     let some (a, eps, _) ← findAssumption stx[1]!.getId
       | throwErrorAt stx[1]! "`{stx[1]!.getId}` is not an assumption"
-    unless (← getConstInfo decl).type.getUsedConstants.contains eps do
-      throwErrorAt stx[1]! "the theorem does not mention `{eps.getString!}`, the error `{a.getString!}` names"
+    MetaM.run' (checkDischarge decl eps a)
     modifyEnv (dischargeExt.addEntry · (decl, a))
 }
 

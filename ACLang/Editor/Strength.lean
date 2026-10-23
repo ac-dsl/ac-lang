@@ -1,25 +1,35 @@
 /-
 # How strong a claim is
 
-**`#strength c in M`** reads the claim's security error term by term (`ACLang.Target.Cost`) and
-shows the bound it composes to in the cost model `M`, as a function of the budget `b` and the
-claim's parameters:
+**A claim's strength is the claim against the distinguishers within a budget**: in the cost model
+`M`, for every budget `b`,
+
+    c.strength : ∀ b, AC.ConstructsAgainst (M.cls b) (M.cls b) R π F βR βF σ (fun _ => fa b) (fun _ => fs b)
+
+— an ac-core statement, against the core's classes of distinguishers (`M.cls b`), within the bounds
+`fa`, `fs` its two errors compose to; an adaptive claim's is an `AC.AdvConstructsAgainst`. There is
+no other notion of security: **every theorem ac-lang declares is checked to conclude one of the
+core's statements** (`checkSecurity`).
+
+The bounds are read off the errors term by term (`ACLang.Target.Cost`):
 - a sum is bounded by the sum of the bounds;
 - an error at a distinguisher with `α` absorbed is bounded at `α`'s overhead, found among the
   theorems tagged **`@[overhead]`**;
-- an assumption's error is bounded by a theorem tagged `@[discharges a]` that concludes
-  `Strength M eps f`;
+- an assumption's error is bounded by a theorem tagged `@[discharges a]`, itself a security
+  statement: `∀ b, AC.Secure (M.cls b) X id Y id (fun _ => f b)`, or against every distinguisher;
 - `n` copies sum along their hybrid steps.
 
-**What is missing is not a failure.** A bound or an overhead that nothing provides becomes an
-*obligation*, named in the bound (`?t`, `?f`) and listed beneath it, and the bound holds under it.
-`strength c in M` declares the theorem `c.strength`, with the obligations as hypotheses, as an
-assumption is a hypothesis.
+**`#strength c in M`** shows the two bounds as functions of the budget `b` and the claim's
+parameters. **What is missing is not a failure.** A bound or an overhead that nothing provides
+becomes an *obligation*, named in the bound (`?t`, `?f`) and listed beneath it. **`strength c in M`**
+declares `c.strength`, with the obligations as hypotheses, as an assumption is a hypothesis; the
+claim is one too when no proof of it, free of `sorry`, is in scope.
 
-**`#strength c in M at n := 128, b := 2^64`** fixes parameters and the budget, and prints the bound
-as a number and in bits. That figure is computed in floating point, for display only; the theorem
+**`#strength c in M at n := 128, b := 2^64`** fixes parameters and the budget, and prints the bounds
+as numbers and in bits. That figure is computed in floating point, for display only; the theorem
 is the bound. Without `in M`, `#strength c` uses every cost model a discharge of the claim's
-assumptions is stated in. Claim panels show the same, folded.
+assumptions is stated in. Claim panels show the same, folded. A `uc` claim fixes its classes in the
+core, and has no strength here.
 -/
 import ACLang.Editor.Budget
 import ACLang.Target.Cost.Basic
@@ -103,6 +113,32 @@ def certifyAsks (N : Name) : TermElabM Unit := do
   addDecl (.thmDecl { name := N ++ `asks, levelParams := ci.levelParams, type, value })
   modifyEnv (overheadExt.addEntry · (N ++ `asks, ()))
 
+/-! ## The one notion of security -/
+
+/-- **The core's security statements.** Every theorem ac-lang declares concludes one of them. -/
+def securityConsts : List Name :=
+  [``AC.Secure, ``AC.Available, ``AC.ConstructsAgainst, ``AC.Constructs, ``AC.AdvConstructsAgainst,
+   ``AC.AdvConstructs, ``AC.UCAdaptiveConstructs]
+
+/-- What `e` concludes after its binders, through the definitions it is stated with: one of
+`securityConsts`, or `none`. -/
+partial def securityHead? (e : Expr) : MetaM (Option Name) := do
+  forallTelescope (← whnfR e) fun _ b => do
+    let some n := b.getAppFn.constName? | return none
+    if securityConsts.contains n then return some n
+    let some b' ← withTransparency .all (unfoldDefinition? b) | return none
+    securityHead? b'.headBeta
+
+/-- **The guard**: the declaration `n` — a theorem, or a statement — concludes one of the core's
+security statements. ac-lang states security no other way, so anything else is an internal error. -/
+def checkSecurity (n : Name) : MetaM Unit := do
+  let ci ← getConstInfo n
+  let ty ← if ci.isThm then pure ci.type else
+    forallTelescope ci.type fun xs _ => do mkForallFVars xs (mkAppN (← mkConstWithLevelParams n) xs)
+  if (← securityHead? ty).isNone then
+    throwError "internal error: `{n}` is not one of the core's security statements \
+      ({", ".intercalate (securityConsts.map (s!"`{·}`"))}), and ac-lang states security no other way"
+
 /-! ## Reading an error -/
 
 /-- Synthesize the instance arguments not yet assigned. -/
@@ -176,9 +212,9 @@ def obligation (ty : Expr) (n : Name) : WalkM Expr := do
   modify (·.push m)
   return m
 
-/-- `Strength M ε ?f`, `?f` fresh. -/
-def strengthGoal (M ε : Expr) (n : Name := `f) : MetaM Expr := do
-  mkAppHere ``ACLang.Strength #[M, ε, ← mkFreshExprMVar (← mkArrow (← budgetOf M) (mkConst ``Real)) (userName := n)]
+/-- `ErrBound M ε ?f`, `?f` fresh. -/
+def boundGoal (M ε : Expr) (n : Name := `f) : MetaM Expr := do
+  mkAppHere ``ACLang.ErrBound #[M, ε, ← mkFreshExprMVar (← mkArrow (← budgetOf M) (mkConst ``Real)) (userName := n)]
 
 /-- An overhead of `α` in `M`, found or owed. -/
 def overheadOf (M α : Expr) : WalkM Expr := do
@@ -197,12 +233,35 @@ def isZeroLit (e : Expr) : Bool :=
 def absorbedInto (D body : Expr) : Option Expr :=
   body.find? fun e => e.isApp && e.isAppOf ``AC.Converter.comp && e.appArg! == D
 
+/-- **An assumption's bound, from its discharges**: `goal` is `ErrBound M (eps …) ?f`, proved from a
+discharge `∀ b, Secure (M.cls b) X id Y id (fun _ => f b)` — those stated in `M` first — or from one
+against every distinguisher. The proof, and what the discharge assumes. -/
+def discharged (goal head : Expr) : MetaM (Option (Expr × Array Expr)) := do
+  let some eps := head.getAppFn.constName? | return none
+  let env ← getEnv
+  let some (a, _) := (assumptionExt.getState env).toList.find? (·.2.1 == eps) | return none
+  let thms := (dischargeExt.getState env).toList.filterMap fun (t, a') => if a' == a then some t else none
+  for lem in [``ACLang.errBound_of_secure, ``ACLang.errBound_of_secure_univ] do
+    for thm in thms do
+      let r? ← commitWhenSome? do
+        -- `eps` is the distance between its resources: seen through its definition
+        let some (p, hs) ← withTransparency .all (applyThm lem goal) | return none
+        let some h := hs.back? | return none
+        let some (q, left) ← forallTelescope (← instantiateMVars (← inferType h)) fun bs body => do
+            let some (q, left) ← applyThm thm body | return none
+            return some (← mkLambdaFVars bs q, left)
+          | return none
+        unless ← isDefEq h q do return none
+        return some (← mkExpectedTypeHint p goal, left)
+      if r?.isSome then return r?
+  return none
+
 mutual
 
-/-- **Fill a hypothesis** `h : Strength M ε ?f` or `h : ∀ n, Overhead M (α n) (?t n)`. -/
+/-- **Fill a hypothesis** `h : ErrBound M ε ?f` or `h : ∀ n, Overhead M (α n) (?t n)`. -/
 partial def fill (M h : Expr) : WalkM Unit := do
   let ty ← instantiateMVars (← inferType h)
-  if ty.isAppOf ``ACLang.Strength then
+  if ty.isAppOf ``ACLang.ErrBound then
     let p ← walk M ty.appFn!.appArg!
     unless ← isDefEq h p do modify (·.push h)
   else
@@ -215,13 +274,13 @@ partial def fill (M h : Expr) : WalkM Unit := do
     | some (p, left) => if ← isDefEq h p then modify (· ++ left) else modify (·.push h)
     | none => modify (·.push h)
 
-/-- **A proof of `Strength M ε f`**, for the `f` the error's terms compose to. -/
+/-- **A proof of `ErrBound M ε f`**, for the `f` the error's terms compose to. -/
 partial def walk (M ε : Expr) : WalkM Expr := do
   let ε ← instantiateMVars ε
-  let .forallE _ dom _ _ ← whnfR (← inferType ε) | obligation (← strengthGoal M ε) `strength
+  let .forallE _ dom _ _ ← whnfR (← inferType ε) | obligation (← boundGoal M ε) `bound
   withLocalDeclD `D dom fun D => do
     let body := (mkApp ε D).headBeta
-    let owe : WalkM Expr := do obligation (← strengthGoal M ε) `strength
+    let owe : WalkM Expr := do obligation (← boundGoal M ε) `bound
     let lemma_ (thm : Name) (goal : Expr) : WalkM Expr := do
       let some (p, hs) ← applyThm thm goal | owe
       for h in hs do fill M h
@@ -229,10 +288,10 @@ partial def walk (M ε : Expr) : WalkM Expr := do
     if body.isAppOfArity ``HAdd.hAdd 6 then
       let p₁ ← walk M (← mkLambdaFVars #[D] (body.getArg! 4))
       let p₂ ← walk M (← mkLambdaFVars #[D] (body.getArg! 5))
-      return ← mkAppHere ``ACLang.strength_add #[p₁, p₂]
+      return ← mkAppHere ``ACLang.errBound_add #[p₁, p₂]
     unless body.containsFVar D.fvarId! do
-      return ← lemma_ (if isZeroLit body then ``ACLang.strength_zero else ``ACLang.strength_const)
-        (← strengthGoal M ε)
+      return ← lemma_ (if isZeroLit body then ``ACLang.errBound_zero else ``ACLang.errBound_const)
+        (← boundGoal M ε)
     if let some s := absorbedInto D body then
       -- `ε' (α.comp D)`: the rest, at the distinguisher with `α` absorbed
       let rest ← withLocalDeclD `D (← inferType s) fun Y => do
@@ -241,16 +300,15 @@ partial def walk (M ε : Expr) : WalkM Expr := do
         return some (← mkLambdaFVars #[Y] b)
       if let some ε' := rest then
         let p ← walk M ε'
-        return ← mkAppHere ``ACLang.strength_absorb #[p, ← overheadOf M s.appFn!.appArg!]
+        return ← mkAppHere ``ACLang.errBound_absorb #[p, ← overheadOf M s.appFn!.appArg!]
     if body.appArg! == D && !body.appFn!.containsFVar D.fvarId! then
       let head := body.appFn!
-      if head.isAppOf ``AC.powErrS then return ← lemma_ ``ACLang.strength_powErrS (← strengthGoal M head)
+      if head.isAppOf ``AC.powErrS then return ← lemma_ ``ACLang.errBound_powErrS (← boundGoal M head)
       -- an assumption's error: its discharges
-      let goal ← strengthGoal M head
-      for (thm, _) in (dischargeExt.getState (← getEnv)).toList do
-        if let some p ← (commitWhenSome? (applyThm thm goal) : MetaM _) then
-          modify (· ++ p.2)
-          return p.1
+      let goal ← boundGoal M head
+      if let some (p, left) ← (discharged goal head : MetaM _) then
+        modify (· ++ left)
+        return p
       return ← obligation goal `bound
     owe
 
@@ -272,12 +330,12 @@ def tidy (e : Expr) : MetaM Expr := do
       if isLit 1 (e.getArg! 5) then return .done (e.getArg! 4)
     return .done e)
 
-/-- **Name what is owed** by what it is owed for: `bound_eps : Strength M eps f_eps`,
+/-- **Name what is owed** by what it is owed for: `bound_eps : ErrBound M eps f_eps`,
 `overhead_ρ : Overhead M ρ t_ρ`. -/
 def nameOwed (owed : Array Expr) : MetaM Unit := do
   for o in owed do
     let ty ← instantiateMVars (← inferType o)
-    let some (kind, fn) := if ty.isAppOf ``ACLang.Strength then some ("bound", "f")
+    let some (kind, fn) := if ty.isAppOf ``ACLang.ErrBound then some ("bound", "f")
       else if ty.isAppOf ``ACLang.Overhead then some ("overhead", "t") else none | continue
     let what := ty.getArg! (ty.getAppNumArgs - 2)
     let tag := match what.getAppFn.constName? with
@@ -287,7 +345,7 @@ def nameOwed (owed : Array Expr) : MetaM Unit := do
     let f := ty.appArg!
     if f.isMVar then f.mvarId!.setUserName (.mkSimple s!"{fn}_{tag}")
 
-/-- The bound a proof of `Strength M ε f` establishes: `f`, its redexes reduced. -/
+/-- The bound a proof of `ErrBound M ε f` establishes: `f`, its redexes reduced. -/
 def boundOf (p : Expr) : MetaM Expr := do
   let ty ← instantiateMVars (← inferType p)
   Core.betaReduce ty.appArg!
@@ -335,87 +393,154 @@ def bitsOf (x : Float) : String :=
     let k := -Float.log2 x
     s!"2^-{fmt2 k} ({k.floor.toUInt64} bits)"
 
-/-! ## The report -/
 
-/-- The cost models the claim's assumptions are bounded in: those of their `Strength` discharges. -/
-def modelsOf (c : Name) : MetaM (Array Expr) := do
+/-! ## A claim's statement and proof -/
+
+/-- **What the claim `c` states** at its parameters `xs`: the core's constant it concludes
+(`ConstructsAgainst`, `AdvConstructs`, `UCAdaptiveConstructs`), applied, through `c.statement`,
+`concl` and the abbreviations. -/
+partial def statementOf (c : Name) (xs : Array Expr) : MetaM Expr := do
+  let rec go (e : Expr) (fuel : Nat) : MetaM Expr := do
+    if [``AC.ConstructsAgainst, ``AC.AdvConstructs, ``AC.UCAdaptiveConstructs].any e.isAppOf then
+      return e
+    let some e' ← withTransparency .all (unfoldDefinition? e) | throwError "`{c}` states {e}"
+    if fuel == 0 then throwError "`{c}` states {e}"
+    go e'.headBeta (fuel - 1)
+  go (mkAppN (← mkConstWithLevelParams (c ++ `statement)) xs) 8
+
+/-- **A proof of the claim `goal`** (`c.statement xs`): a theorem concluding it, free of `sorry`,
+whose hypotheses are claims proved in turn — a pipeline's, by its steps'. -/
+partial def claimProof (goal : Expr) (depth : Nat := 8) : MetaM (Option Expr) := do
+  let some n := goal.getAppFn.constName? | return none
+  if depth == 0 then return none
+  for p in ← proofsOf n .anonymous do
+    if p.usesSorry then continue
+    let r? ← commitWhenSome? do
+      let some (q, hs) ← applyThm p.thm goal | return none
+      for h in hs do
+        let some q' ← claimProof (← instantiateMVars (← inferType h)) (depth - 1) | return none
+        unless ← isDefEq h q' do return none
+      return some q
+    if r?.isSome then return r?
+  return none
+
+/-! ## Bounding a claim -/
+
+/-- The model `C` an error, or a family of errors, is stated in. -/
+def modelOfErr (ε : Expr) : MetaM Expr := do
+  forallTelescopeReducing (← inferType ε) fun xs _ => do
+    let some D := xs.back? | throwError "not an error: {ε}"
+    let P := (← whnfR (← inferType D)).getArg! 1
+    return (← whnfR (← inferType P)).getArg! 0
+
+/-- A cost model: given, written, or the trivial one. -/
+inductive ModelRef where
+  | expr (M : Expr)
+  | stx (M : Term)
+  | trivial
+
+/-- The cost model, in the model the error `ε` is stated in. -/
+def ModelRef.get (ε : Expr) : ModelRef → TermElabM Expr
+  | .expr M => pure M
+  | .stx M => do
+    let M ← Term.elabTermEnsuringType M (← mkAppOptM ``ACLang.CostModel #[← modelOfErr ε, none, none, none, none])
+    Term.synthesizeSyntheticMVarsNoPostponing
+    instantiateMVars M
+  | .trivial => do mkAppOptM ``ACLang.CostModel.trivial #[← modelOfErr ε, none, none, none, none]
+
+/-- The cost models the claim's assumptions are bounded in: those their discharges are stated in;
+the trivial one, if a discharge holds against every distinguisher. -/
+def modelsOf (c : Name) : MetaM (Array ModelRef) := do
   let env ← getEnv
   let byEps := (assumptionExt.getState env).foldl (fun m a (e, _) => m.insert e a) ({} : NameMap Name)
   let some used ← withClaimParts c fun _ _ ea es =>
       return (es.getUsedConstants ++ ea.getUsedConstants).filterMap byEps.find?
     | return #[]
-  let mut ms := #[]
+  let mut ms : Array Expr := #[]
+  let mut uniform := false
   for (thm, a) in (dischargeExt.getState env).toList do
     unless used.contains a do continue
-    let ty := (← getConstInfo thm).type.getForallBody
-    unless ty.isAppOf ``ACLang.Strength && !ty.hasLooseBVars do continue
-    let M := ty.getArg! (ty.getAppNumArgs - 4)
-    unless ← ms.anyM (isDefEq · M) do ms := ms.push M
-  return ms
+    let M? ← forallTelescope (← getConstInfo thm).type fun _ b => do
+      let 𝒟 := b.getArg! (b.getAppNumArgs - 6)
+      if 𝒟.isAppOf ``Set.univ then return some none
+      if 𝒟.isAppOf ``ACLang.CostModel.cls then
+        let M := 𝒟.getArg! (𝒟.getAppNumArgs - 3)
+        if !M.hasFVar then return some (some M)
+      return none
+    match M? with
+    | some (some M) => unless ← ms.anyM (isDefEq · M) do ms := ms.push M
+    | some none => uniform := true
+    | none => pure ()
+  return (if uniform then #[.trivial] else #[]) ++ ms.map .expr
 
-/-- The model `C` an error is stated in. -/
-def modelOfErr (ε : Expr) : MetaM Expr := do
-  let .forallE _ D _ _ ← whnfR (← inferType ε) | throwError "not an error: {ε}"
-  let P := (← whnfR D).getArg! 1
-  return (← whnfR (← inferType P)).getArg! 0
+/-- The errors `ea`, `es` of a claim, at an honest set `X` for an adaptive one: `k ea es X?`. -/
+def atHonest {α : Type} (ea es : Expr) (adaptive : Bool)
+    (k : Expr → Expr → Option Expr → TermElabM α) : TermElabM α := do
+  if !adaptive then return ← k ea es none
+  let .forallE n d _ _ ← whnfR (← inferType es) | throwError "not an adaptive error: {es}"
+  withLocalDeclD n d fun X => k (mkApp ea X).headBeta (mkApp es X).headBeta (some X)
 
-/-- **The strength of `c`**, in `M` (or in every model its assumptions are bounded in): the bound,
-what is owed, and — given values `at` for parameters and for the budget `b` — the bound as a number. -/
+/-- Both errors bounded: proofs of `ErrBound M ea fa`, `ErrBound M es fs`, and what is owed. -/
+def bounds (M ea es : Expr) : TermElabM ((Expr × Expr) × Array Expr) := do
+  let r ← (do return (← walk M ea, ← walk M es) : WalkM _).run #[]
+  nameOwed r.2
+  return r
+
+/-- Is the claim `c` adaptive? -/
+def isAdaptive (c : Name) (xs : Array Expr) : MetaM Bool :=
+  return (← statementOf c xs).isAppOf ``AC.AdvConstructs
+
+/-- **The strength of `c`**, in `M` (or in every model its assumptions are bounded in): the two
+bounds, what is owed, and — given values `at` for parameters and for the budget `b` — the bounds as
+numbers. -/
 def strengthLines (c : Name) (M? : Option Term) (at_ : Array (Name × Term) := #[]) :
     TermElabM (Array String) := do
-  let Ms : Array (Option Expr) ← if M?.isSome then pure #[none] else pure ((← modelsOf c).map some)
-  if Ms.isEmpty then return #["  no cost model: no assumption of the claim has a bound `Strength M eps f`"]
-  let r? ← withClaimParts c fun xs _ _ es => do
-    -- an adaptive claim's error is one per honest set: read at a given one
-    let ty ← whnfR (← inferType es)
-    let adaptive ← match ty with
-      | .forallE _ d _ _ => do pure !(← whnfR d).isAppOf ``AC.Converter
-      | _ => pure false
-    let go (ε : Expr) (sets : Array Expr) : TermElabM (Array String) := do
+  let Ms ← match M? with
+    | some M => pure #[ModelRef.stx M]
+    | none => modelsOf c
+  if Ms.isEmpty then return #["  no cost model: no assumption of the claim is discharged in one"]
+  let r? ← withClaimParts c fun xs _ ea es => do
+    if (← statementOf c xs).isAppOf ``AC.UCAdaptiveConstructs then
+      return #["  a `uc` claim: the core fixes its classes, so it has no strength in a cost model"]
+    atHonest ea es (← isAdaptive c xs) fun ea es X? => do
       let mut out := #[]
-      for Mo in Ms do
-        let M ← match Mo with
-          | some M => pure M
-          | none => do
-            let C ← modelOfErr ε
-            let τ ← mkAppOptM ``ACLang.CostModel #[C, none, none, none, none]
-            let M ← Term.elabTermEnsuringType M?.get! τ
-            Term.synthesizeSyntheticMVarsNoPostponing
-            instantiateMVars M
-        let (p, owed) ← (walk M ε).run #[]
-        nameOwed owed
-        let ok ← try withTransparency .all (check p); pure true catch _ => pure false
-        let f ← boundOf p
-        let names ← sets.mapM fun x => return toString (← x.fvarId!.getUserName).eraseMacroScopes
-        let pre := if sets.isEmpty then "" else s!"{" ".intercalate names.toList} ↦ "
-        let bound ← withLocalDeclD `b (← budgetOf M) fun b => do
+      for Mr in Ms do
+        let M ← Mr.get es
+        let ((pa, ps), owed) ← bounds M ea es
+        let ok ← try withTransparency .all (do check pa; check ps); pure true catch _ => pure false
+        let (fa, fs) := (← boundOf pa, ← boundOf ps)
+        let pre ← match X? with
+          | some X => pure s!"{(← X.fvarId!.getUserName).eraseMacroScopes} ↦ "
+          | none => pure ""
+        let show_ (f : Expr) : TermElabM String := do withLocalDeclD `b (← budgetOf M) fun b => do
           return s!"{pre}b ↦ {← ppExpr (← tidy (f.beta #[b]))}"
-        out := out ++ #[s!"  in {← ppExpr M}", s!"    bound   {bound}"]
+        out := out ++ #[s!"  in {← ppExpr M}", s!"    security      {← show_ fs}",
+          s!"    availability  {← show_ fa}"]
         unless ok do out := out.push "    (the bound did not check: report this)"
         for o in owed do
-          out := out.push s!"    owed    {← ppExpr o} : {← ppExpr (← instantiateMVars (← inferType o))}"
+          out := out.push s!"    owed          {← ppExpr o} : {← ppExpr (← instantiateMVars (← inferType o))}"
         unless at_.isEmpty do
-          let mut v := f
+          let mut (va, vs) := (fa, fs)
           let mut fixed := #[]
           for (n, t) in at_ do
             if n == `b then
-              v := v.beta #[← Term.elabTermEnsuringType t (← budgetOf M)]
+              let e ← Term.elabTermEnsuringType t (← budgetOf M)
+              (va, vs) := (va.beta #[e], vs.beta #[e])
             else if let some x ← xs.findM? fun x => return (← x.fvarId!.getUserName) == n then
               let e ← Term.elabTermEnsuringType t (← inferType x)
-              v := v.replaceFVar x e
+              (va, vs) := (va.replaceFVar x e, vs.replaceFVar x e)
             else throwErrorAt t "`{n}` is neither the budget `b` nor a parameter of the claim"
             fixed := fixed.push s!"{n} = {← ppExpr (← Term.elabTerm t none)}"
           Term.synthesizeSyntheticMVarsNoPostponing
-          let v' ← instantiateMVars v
-          let num ← if v'.hasFVar || v'.hasExprMVar || v'.isLambda then pure none else evalFloat v'
-          out := out.push s!"    at {", ".intercalate fixed.toList}: {match num with
-            | some x => s!"ε ≤ {bitsOf x}, in floating point"
-            | none => "not a number: fix the budget `b` and every parameter the bound depends on"}"
+          let num (v : Expr) : TermElabM String := do
+            let v ← instantiateMVars v
+            let x ← if v.hasFVar || v.hasExprMVar || v.isLambda then pure none else evalFloat v
+            return match x with
+              | some x => bitsOf x
+              | none => "not a number: fix the budget `b` and every parameter the bound depends on"
+          out := out.push s!"    at {", ".intercalate fixed.toList}: security {← num vs}, \
+            availability {← num va}, in floating point"
       return out
-    if adaptive then
-      let .forallE n d _ _ := ty | return #[]
-      withLocalDeclD n d fun X => go (mkApp es X).headBeta #[X]
-    else go es #[]
   return r?.getD #[]
 
 /-! ## `#strength` and `strength` -/
@@ -432,8 +557,8 @@ syntax (name := strengthCmd) "#strength " ident (" in " term:max)?
   let ls ← liftTermElabM <| strengthLines st.getPrefix M? at_
   logInfo m!"{"\n".intercalate ((← relText s!"strength of {st.getPrefix}") :: (← ls.mapM relText).toList)}"
 
-/-- **Abstract what is left**: every metavariable of `e`'s proof `p` and type, owed or not, becomes a
-hypothesis, those that others' types mention first. -/
+/-- **Abstract what is left**: every metavariable of `es`, owed or not, becomes a hypothesis, those
+that others' types mention first. -/
 partial def withOwed {α : Type} (es : Array Expr) (k : Array Expr → TermElabM α) : TermElabM α := do
   let es ← es.mapM instantiateMVars
   let ms ← es.foldlM (fun acc e => return acc ++ (← getMVarsNoDelayed e)) #[]
@@ -448,34 +573,74 @@ partial def withOwed {α : Type} (es : Array Expr) (k : Array Expr → TermElabM
     m.assign x
     withOwed es fun xs => k (#[x] ++ xs)
 
-/-- **Declare `c.strength`**: the claim's security error is within the bound in `M`, under what is
-owed. -/
-def declareStrength (c : Name) (Mstx : Term) : TermElabM Unit := do
-  let some (ty, val) ← withClaimParts c fun xs _ _ es => do
-      let tyE ← whnfR (← inferType es)
-      let sets ← match tyE with
-        | .forallE n d _ _ => do
-          if (← whnfR d).isAppOf ``AC.Converter then pure none else pure (some (n, d))
-        | _ => pure none
-      let go (ε : Expr) (pre : Array Expr) : TermElabM (Expr × Expr) := do
-        let τ ← mkAppOptM ``ACLang.CostModel #[← modelOfErr ε, none, none, none, none]
-        let M ← Term.elabTermEnsuringType Mstx τ
-        Term.synthesizeSyntheticMVarsNoPostponing
-        let (p, owed) ← (walk (← instantiateMVars M) ε).run #[]
-        nameOwed owed
-        let t ← inferType p
-        withOwed #[t, p] fun hs => do
-          let all := xs ++ pre ++ hs
-          return (← mkForallFVars all (← instantiateMVars t), ← mkLambdaFVars all (← instantiateMVars p))
-      match sets with
-      | some (n, d) => withLocalDeclD n d fun X => go (mkApp es X).headBeta #[X]
-      | none => go es #[]
+/-- **Bound a claim's errors and abstract what is owed**: `k hs pa ps`, `pa`, `ps` proofs of
+`ErrBound`. For an adaptive claim they are families over the honest set `X`, and so is each
+hypothesis `h : ∀ X, …`. -/
+def boundErrors {α : Type} (M ea es : Expr) (adaptive : Bool)
+    (k : Array Expr → Expr → Expr → TermElabM α) : TermElabM α := do
+  if !adaptive then
+    let ((pa, ps), _) ← bounds M ea es
+    return ← withOwed #[← inferType pa, pa, ← inferType ps, ps] fun hs => do
+      k hs (← instantiateMVars pa) (← instantiateMVars ps)
+  let .forallE xn xd _ _ ← whnfR (← inferType es) | throwError "not an adaptive error: {es}"
+  -- at a local `X`, everything abstracted over `X` and the hypotheses before it
+  let (hyps, Pa, Ps) ← withLocalDeclD xn xd fun X => do
+    let ((pa, ps), _) ← bounds M (mkApp ea X).headBeta (mkApp es X).headBeta
+    withOwed #[← inferType pa, pa, ← inferType ps, ps] fun hs => do
+      let hyps ← (Array.range hs.size).mapM fun i => do
+        return ((← hs[i]!.fvarId!.getUserName),
+          ← mkLambdaFVars (#[X] ++ hs.extract 0 i) (← instantiateMVars (← inferType hs[i]!)))
+      let abs (p : Expr) := do mkLambdaFVars (#[X] ++ hs) (← instantiateMVars p)
+      return (hyps, ← abs pa, ← abs ps)
+  -- then each hypothesis for every `X`
+  let rec go : List (Name × Expr) → Array Expr → TermElabM α
+    | [], Hs => do
+      let at_ (f : Expr) := withLocalDeclD xn xd fun X => do
+        mkLambdaFVars #[X] (f.beta (#[X] ++ Hs.map (mkApp · X)))
+      k Hs (← at_ Pa) (← at_ Ps)
+    | (n, τ) :: rest, Hs => do
+      let ty ← withLocalDeclD xn xd fun X => do mkForallFVars #[X] (τ.beta (#[X] ++ Hs.map (mkApp · X)))
+      withLocalDeclD n ty fun H => go rest (Hs.push H)
+  go hyps.toList #[]
+
+/-- **`c.strength`, its type and proof**: for every budget `b` of `M`, the claim against the
+distinguishers within `b`, within its errors' bounds at `b` — an ac-core statement. Its hypotheses:
+the claim's parameters, the claim itself when no proof of it is in scope, and what is owed. -/
+def strengthDecl (c : Name) (Mstx : Term) : TermElabM (Expr × Expr) := do
+  let some r ← withClaimParts c fun xs _ ea es => do
+      let st ← statementOf c xs
+      if st.isAppOf ``AC.UCAdaptiveConstructs then
+        throwError "`{c}` is a `uc` claim: the core fixes its classes, so it has no strength in a cost model"
+      let adaptive := st.isAppOf ``AC.AdvConstructs
+      let M ← (ModelRef.stx Mstx).get es
+      let args := st.getAppArgs
+      let lem := if adaptive then ``ACLang.advConstructs_within
+        else if args[args.size - 10]!.isAppOf ``Set.univ && args[args.size - 9]!.isAppOf ``Set.univ then
+          ``ACLang.constructs_within
+        else ``ACLang.constructsAgainst_within
+      let claim := mkAppN (← mkConstWithLevelParams (c ++ `statement)) xs
+      let body (h : Expr) : TermElabM (Expr × Expr) := boundErrors M ea es adaptive fun hs pa ps => do
+        withLocalDeclD `b (← budgetOf M) fun b => do
+          let p ← mkAppHere lem #[h, pa, ps, b]
+          let t ← Core.betaReduce (← instantiateMVars (← inferType p))
+          return (← mkForallFVars (hs.push b) t, ← mkLambdaFVars (hs.push b) p)
+      let (t, v) ← match ← claimProof claim with
+        | some p => body p
+        | none => withLocalDeclD `claim claim fun h => do
+          let (t, v) ← body h
+          return (← mkForallFVars #[h] t, ← mkLambdaFVars #[h] v)
+      return (← mkForallFVars xs t, ← mkLambdaFVars xs v)
     | throwError "`{c}` is not a claim"
-  let ty ← instantiateMVars ty
-  let val ← instantiateMVars val
+  return r
+
+/-- **Declare `c.strength`**, checked to be one of the core's statements. -/
+def declareStrength (c : Name) (Mstx : Term) : TermElabM Unit := do
+  let (ty, val) ← strengthDecl c Mstx
+  let (ty, val) := (← instantiateMVars ty, ← instantiateMVars val)
   if ty.hasMVar || val.hasMVar then throwError "the bound has unresolved parts: {ty}"
   let ls := (collectLevelParams {} ty).params.toList
   addDecl (.thmDecl { name := c ++ `strength, levelParams := ls, type := ty, value := val })
+  checkSecurity (c ++ `strength)
 
 end ACLang.Elab
 
@@ -485,8 +650,9 @@ open Lean Elab Command ACLang.Elab
 
 def kwStrength : ParserDescr := .nonReservedSymbol "strength" true
 
-/-- **`strength c in M`**: declare `c.strength`, the bound on the claim `c`'s security error in the
-cost model `M`, with what nothing provides as hypotheses. -/
+/-- **`strength c in M`**: declare `c.strength`, the claim `c` against the distinguishers within
+each budget of the cost model `M`, within its errors' bounds, with what nothing provides as
+hypotheses. -/
 scoped syntax (name := acStrength) kwStrength ident " in " term : command
 
 @[command_elab acStrength] def elabStrengthDecl : CommandElab := fun stx => do

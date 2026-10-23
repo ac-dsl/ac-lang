@@ -993,15 +993,18 @@ A declaration applied to the parameters it is stated under is printed by its nam
 of: each step's error (`exact` when it is `0`) and the assumptions it names; the total errors; each
 step's proof, with what its theorem needs besides (its *side conditions*); and each assumption,
 *discharged* — by a theorem tagged `@[discharges a]` — or not. An assumption's error is the exact
-distance between its two resources, and nothing says it is small: a bound is a theorem about it,
-whose shape cannot be read off a type, so it is tagged. A step whose resources are its assumption's
+distance between its two resources, and nothing says it is small. A discharge says it in the core's
+terms: `a`'s second resource is secure as its first's ideal, with nothing to build and nothing to
+simulate, `AC.Secure 𝒟 X (Converter.id _) Y (Converter.id _) ε` — against every distinguisher, or
+against a cost model's classes (§11); anything else is rejected. A step whose resources are its assumption's
 pair *lifts* it: a fine thing for a claim to do, and not a proof of anything; the budget says so.
 Claim panels show their budget folded.
 
 ```lean
-/-- `BELL` is as far from itself as anything is: nowhere. -/
-@[discharges same_bell] theorem same_bell_zero (D) : eps D = 0 := by
-  unfold eps; simp [AC.dist]
+/-- `BELL` is as far from itself as anything is: nowhere, against every distinguisher. -/
+@[discharges same_bell] theorem same_bell_perfect :
+    AC.Secure Set.univ BELL (AC.Converter.id _) BELL (AC.Converter.id _) fun _ => 0 :=
+  secure_id_iff.2 fun D _ => by simp
 
 /--
 info: budget of ring_eps
@@ -1012,12 +1015,12 @@ info: budget of ring_eps
     availability  D ↦ 0
   1 assumption over 1 step; 0 of 1 proved; no side condition
   assumptions
-    same_bell   eps   this file   discharged by same_bell_zero
+    same_bell   eps   this file   discharged by same_bell_perfect, discharged by same_bell_queries
 -/
 #guard_msgs in
 #budget ring_eps
 ```
-<sub>ACLangTest/Lang/Editor.lean:215</sub>
+<sub>ACLangTest/Lang/Editor.lean:262</sub>
 
 **What a resource reveals: `#leakage R`.** A syntactic dataflow pass over the rules: per question,
 the fields its answer reveals by value, those its rules' guards read — which an answer reveals by
@@ -1076,6 +1079,10 @@ it — `2^-n` for a key of length `n`, against adversaries asking `q` questions 
 steps — needs what the core deliberately leaves out: a **cost model**, what absorbing a converter
 costs, and bounds on the assumptions within a budget.
 
+**There is one notion of security, the core's**: an ε-2-cell against a class of distinguishers.
+A cost model's distinguishers within a budget are such a class, and a claim's strength is the
+claim against them — `c.strength`, an `AC.ConstructsAgainst`:
+
 **A cost model**: what a distinguisher may spend, and which distinguishers stay within a
 budget. A larger budget admits more.
 
@@ -1087,54 +1094,89 @@ structure CostModel (C : Type u) [Category.{v} C] [MonoidalCategory C] [Symmetri
   Within : ∀ {P : Interface C}, Distinguisher P → Budget → Prop
   mono : ∀ {P : Interface C} {D : Distinguisher P} {b b' : Budget}, b ≤ b' → Within D b → Within D b'
 ```
-<sub>`ACLang.CostModel` — ACLang/Target/Cost/Defs.lean:34</sub>
+<sub>`ACLang.CostModel` — ACLang/Target/Cost/Defs.lean:39</sub>
 
-**Absorbing `α` costs `t`**: a distinguisher within `b`, with `α` absorbed, is within `t b`.
+**The distinguishers within budget `b`**: a class of distinguishers, as the core's security
+statements take one.
+
+```lean
+def CostModel.cls (b : M.Budget) : Set (Distinguisher P) := {D | M.Within D b}
+```
+<sub>`ACLang.CostModel.cls` — ACLang/Target/Cost/Defs.lean:52</sub>
+
+**Absorbing `α` costs `t`**: a distinguisher within `b`, with `α` absorbed, is within `t b` —
+the closure of the classes under absorbing `α` that the core's `seq` and `par` assume.
 
 ```lean
 def Overhead (α : Converter P Q) (t : M.Budget → M.Budget) : Prop :=
-  ∀ (D : Distinguisher Q) b, M.Within D b → M.Within (α.comp D) (t b)
+  ∀ (D : Distinguisher Q) b, D ∈ M.cls b → α.comp D ∈ M.cls (t b)
 ```
-<sub>`ACLang.Overhead` — ACLang/Target/Cost/Defs.lean:47</sub>
+<sub>`ACLang.Overhead` — ACLang/Target/Cost/Defs.lean:56</sub>
 
-**The strength of an error**: within budget `b`, no distinguisher does better than `f b`.
+**A construction within a budget**: against the distinguishers within `b`, within its errors'
+bounds at `b`.
 
 ```lean
-def Strength (ε : Err P) (f : M.Budget → ℝ) : Prop :=
-  ∀ b (D : Distinguisher P), M.Within D b → ε D ≤ f b
+theorem constructs_within (h : Constructs R π F βR βF σ εa εs) (ha : ErrBound M εa fa)
+    (hs : ErrBound M εs fs) (b : M.Budget) :
+    ConstructsAgainst (M.cls b) (M.cls b) R π F βR βF σ (fun _ => fa b) (fun _ => fs b) := ⋯
 ```
-<sub>`ACLang.Strength` — ACLang/Target/Cost/Defs.lean:51</sub>
+<sub>`ACLang.constructs_within` — ACLang/Target/Cost/Basic.lean:104</sub>
 
-The composite's bound is then read off its error term by term, by lemmas proved once:
+The bounds `fa`, `fs` are read off the claim's errors term by term, by lemmas proved once about
+`ErrBound`, a bound on an error within the budgets — arithmetic, never itself a security statement:
+
+**A bound on an error** within the budgets of `M`: no distinguisher within `b` makes `ε` exceed
+`f b`. Arithmetic on errors, not a security statement: a claim's errors are bounded by it, and the
+claim restricted to `M.cls b` is the statement.
+
+```lean
+def ErrBound (ε : Err P) (f : M.Budget → ℝ) : Prop :=
+  ∀ b, ∀ D ∈ M.cls (P := P) b, ε D ≤ f b
+```
+<sub>`ACLang.ErrBound` — ACLang/Target/Cost/Defs.lean:61</sub>
 
 **An error at a distinguisher with `α` absorbed** is bounded at `α`'s overhead.
 
 ```lean
-theorem strength_absorb {ε : Err P} {f : M.Budget → ℝ} (h : Strength M ε f) {α : Converter P Q}
+theorem errBound_absorb {ε : Err P} {f : M.Budget → ℝ} (h : ErrBound M ε f) {α : Converter P Q}
     {t : M.Budget → M.Budget} (hα : Overhead M α t) :
-    Strength M (fun D => ε (α.comp D)) fun b => f (t b) := ⋯
+    ErrBound M (fun D => ε (α.comp D)) fun b => f (t b) := ⋯
 ```
-<sub>`ACLang.strength_absorb` — ACLang/Target/Cost/Basic.lean:30</sub>
+<sub>`ACLang.errBound_absorb` — ACLang/Target/Cost/Basic.lean:37</sub>
 
 **`n` copies**: the copy's bound along the hybrid steps, at the overheads of absorbing the other
 copies — `X`'s on the left, `Y`'s on the right.
 
 ```lean
-theorem strength_powErrS {εs : Err (HY ⊕ᵢ EX)} {f : M.Budget → ℝ} (h : Strength M εs f)
+theorem errBound_powErrS {εs : Err (HY ⊕ᵢ EX)} {f : M.Budget → ℝ} (h : ErrBound M εs f)
     {t₁ t₂ : ℕ → M.Budget → M.Budget}
     (h₁ : ∀ n, Overhead M (((X.powS n).comp ((π.pow n).parL (EX.pow n))).absorbR HY EX) (t₁ n))
     (h₂ : ∀ n, Overhead M ((Y.comp (Converter.parR HY σ)).absorbL (HY.pow n) (EX.pow n)) (t₂ n)) :
-    ∀ n, Strength M (powErrS X Y π σ εs n) (powBound f t₁ t₂ n)
+    ∀ n, ErrBound M (powErrS X Y π σ εs n) (powBound f t₁ t₂ n)
   ⋯
 ```
-<sub>`ACLang.strength_powErrS` — ACLang/Target/Cost/Basic.lean:49</sub>
+<sub>`ACLang.errBound_powErrS` — ACLang/Target/Cost/Basic.lean:56</sub>
+
+An assumption's bound is a discharge, stated in the core's terms and read through
+`secure_id_iff`; an adaptive claim's strength is an `AC.AdvConstructsAgainst`
+(`advConstructs_within`); a `uc` claim fixes its classes in the core, and has none.
+
+**Indistinguishable is secure**: `Y` is `X`'s ideal, with nothing to build and nothing to
+simulate, exactly when every distinguisher of `𝒟` tells them apart within `ε`.
+
+```lean
+theorem secure_id_iff {𝒟 : Set (Distinguisher (H ⊕ᵢ E))} {ε : Err (H ⊕ᵢ E)} :
+    Secure 𝒟 X (Converter.id H) Y (Converter.id E) ε ↔ ∀ D ∈ 𝒟, dist D X Y ≤ ε D := ⋯
+```
+<sub>`ACLang.secure_id_iff` — ACLang/Target/Cost/Basic.lean:74</sub>
 
 **ac-lang owns this algebra and its display; a model package owns its cost models and its bounds.**
-Time cannot be defined here — the morphisms a program is glued from are semantic and carry no cost
-— so a computational cost model comes with a model whose morphisms carry one. Two cost models are
-given. In the trivial one every distinguisher is within the one budget, and bounds are uniform.
-**Queries** can be counted in every model, since a distinguisher is a program and its questions are
-nodes of it:
+Time cannot be defined here: the morphisms a program is glued from are semantic and carry no cost.
+Cost is a property of how a distinguisher is written, which a model package's program language
+supplies. Two cost models are given. In the trivial one every distinguisher is within the one
+budget, and bounds are uniform. **Queries** can be counted in every model, since a distinguisher is
+a program and its questions are nodes of it:
 
 **`p` asks at most `n` questions**, on every path.
 
@@ -1158,59 +1200,60 @@ Each classical converter the language generates is certified as it is generated 
 many questions it asks per question it answers, read off its code and proved by it
 (`acspec.certify`) — and a protocol is read through its definition down to its parties.
 
-**`#strength c in M`** shows the bound in `M` as a function of the budget `b` and the claim's
-parameters; `at b := …, n := …` evaluates it, in bits — in floating point, for display. What
+**`#strength c in M`** shows both bounds in `M` as functions of the budget `b` and the claim's
+parameters; `at b := …, n := …` evaluates them, in bits — in floating point, for display. What
 nothing provides — a bound on an assumption, what a converter costs — is *owed*: named in the bound
 and listed beneath it, never a failure. **`strength c in M`** declares `c.strength`, with what is
-owed as hypotheses, as an assumption is a hypothesis. Without `in M`, `#strength c` uses every cost
-model a discharge of the claim's assumptions is stated in, and claim panels show the same, folded.
+owed as hypotheses, as an assumption is a hypothesis; the claim itself is one too, unless a proof
+of it free of `sorry` is in scope. Without `in M`, `#strength c` uses every cost model a discharge
+of the claim's assumptions is stated in, and claim panels show the same, folded.
 
 ```lean
 /--
 info: strength of ring_eps
-  in CostModel.trivial
-    bound   b ↦ ?f_eps b
-    owed    ?bound_eps : Strength CostModel.trivial eps ?f_eps
+  in queries
+    security      b ↦ ?f_eps b
+    availability  b ↦ 0
+    owed          ?bound_eps : ErrBound queries eps ?f_eps
 -/
 #guard_msgs in
-#strength ring_eps in CostModel.trivial
+#strength ring_eps in queries
 
-strength ring_eps in CostModel.trivial
-
-/-- What is owed is a hypothesis of the declared bound. -/
-example (f : Unit → ℝ) (h : Strength CostModel.trivial eps f) := ring_eps.strength f h
-
-/-- The trivial cost model's bounds are uniform. -/
-@[discharges same_bell] theorem same_bell_trivial : Strength CostModel.trivial eps fun _ => 0 :=
-  fun _ D _ => (same_bell_zero D).le
+strength ring_eps in queries
 
 /--
-info: strength of ring_eps
-  in CostModel.trivial
-    bound   b ↦ 0
-    at b = (): ε ≤ 0: perfect, in floating point
+info: ACLangTest.Editor.ring_eps.strength (claim : ring_eps.statement) (f_eps : queries.Budget → ℝ)
+  (bound_eps : ErrBound queries eps f_eps) (b : queries.Budget) :
+  AC.ConstructsAgainst (queries.cls b) (queries.cls b) BELL ring BELL (quiet.comp ring_eps.zeta) quiet
+    (ring_eps.sim.comp
+      (AC.Converter.relay { f := id, hIn := ring_secure.statement._proof_1, hOut := ring_secure.statement._proof_2 }))
+    (fun x => 0) fun x => f_eps (1 * (1 * 1) * b)
 -/
 #guard_msgs in
-#strength ring_eps at b := ()
-```
-<sub>ACLangTest/Lang/Editor.lean:240</sub>
+#check ring_eps.strength
 
-```lean
-/-- Each generated converter's questions are certified: the reduction asks one per question. -/
-example : ring_eps.rho.AsksPer 1 := ring_eps.rho.asks
-
-/-- A bound on `eps` against distinguishers asking at most `q` questions. -/
-@[discharges same_bell] theorem same_bell_queries : Strength queries eps fun q => (q : ℝ) / 2 ^ 128 :=
-  fun q D _ => by rw [same_bell_zero]; positivity
+/-- A bound on `eps`, as the core states one: `BELL` secure as its own ideal, against
+distinguishers asking at most `q` questions. -/
+@[discharges same_bell] theorem same_bell_queries :
+    ∀ q, AC.Secure (queries.cls q) BELL (AC.Converter.id _) BELL (AC.Converter.id _)
+      fun _ => (q : ℝ) / 2 ^ 128 :=
+  fun q => secure_id_iff.2 fun D _ => by simp; positivity
 
 /--
 info: strength of ring_eps
   in queries
-    bound   b ↦ ↑b / 2 ^ 128
-    at b = 2 ^ 64: ε ≤ 2^-64 (64 bits), in floating point
+    security      b ↦ ↑b / 2 ^ 128
+    availability  b ↦ 0
+    at b = 2 ^ 64: security 2^-64 (64 bits), availability 0: perfect, in floating point
 -/
 #guard_msgs in
 #strength ring_eps in queries at b := 2 ^ 64
+```
+<sub>ACLangTest/Lang/Editor.lean:220</sub>
+
+```lean
+/-- Each generated converter's questions are certified: the reduction asks one per question. -/
+example : ring_eps.rho.AsksPer 1 := ring_eps.rho.asks
 
 protocol thrice := ring_eps ; ring_again
 claim thrice_secure : [ bell : BELL ] -[ thrice ]-> bell : BELL
@@ -1218,16 +1261,23 @@ claim thrice_secure : [ bell : BELL ] -[ thrice ]-> bell : BELL
 /--
 info: strength of thrice_secure
   in CostModel.trivial
-    bound   b ↦ 0
+    security      b ↦ 0
+    availability  b ↦ 0
   in queries
-    bound   b ↦ ↑b / 2 ^ 128
+    security      b ↦ ↑b / 2 ^ 128
+    availability  b ↦ 0
 -/
 #guard_msgs in
 #strength thrice_secure
 
 strength thrice_secure in queries
 ```
-<sub>ACLangTest/Lang/Editor.lean:277</sub>
+<sub>ACLangTest/Lang/Editor.lean:302</sub>
+
+**A guard keeps it so.** Every security statement the language declares — a claim's statement, a
+pipeline's proof, an adaptive claim's programmed reading, `c.strength` — is checked, as it is
+declared, to conclude one of the core's statements (`checkSecurity`); anything else is an internal
+error.
 
 ---
 

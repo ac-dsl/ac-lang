@@ -412,8 +412,10 @@ A declaration applied to the parameters it is stated under is printed by its nam
 of: each step's error (`exact` when it is `0`) and the assumptions it names; the total errors; each
 step's proof, with what its theorem needs besides (its *side conditions*); and each assumption,
 *discharged* — by a theorem tagged `@[discharges a]` — or not. An assumption's error is the exact
-distance between its two resources, and nothing says it is small: a bound is a theorem about it,
-whose shape cannot be read off a type, so it is tagged. A step whose resources are its assumption's
+distance between its two resources, and nothing says it is small. A discharge says it in the core's
+terms: `a`'s second resource is secure as its first's ideal, with nothing to build and nothing to
+simulate, `AC.Secure 𝒟 X (Converter.id _) Y (Converter.id _) ε` — against every distinguisher, or
+against a cost model's classes (§11); anything else is rejected. A step whose resources are its assumption's
 pair *lifts* it: a fine thing for a claim to do, and not a proof of anything; the budget says so.
 Claim panels show their budget folded.
 
@@ -444,24 +446,39 @@ it — `2^-n` for a key of length `n`, against adversaries asking `q` questions 
 steps — needs what the core deliberately leaves out: a **cost model**, what absorbing a converter
 costs, and bounds on the assumptions within a budget.
 
+**There is one notion of security, the core's**: an ε-2-cell against a class of distinguishers.
+A cost model's distinguishers within a budget are such a class, and a claim's strength is the
+claim against them — `c.strength`, an `AC.ConstructsAgainst`:
+
 {{decl ACLang.CostModel}}
+
+{{decl ACLang.CostModel.cls}}
 
 {{decl ACLang.Overhead}}
 
-{{decl ACLang.Strength}}
+{{stmt ACLang.constructs_within}}
 
-The composite's bound is then read off its error term by term, by lemmas proved once:
+The bounds `fa`, `fs` are read off the claim's errors term by term, by lemmas proved once about
+`ErrBound`, a bound on an error within the budgets — arithmetic, never itself a security statement:
 
-{{stmt ACLang.strength_absorb}}
+{{decl ACLang.ErrBound}}
 
-{{stmt ACLang.strength_powErrS}}
+{{stmt ACLang.errBound_absorb}}
+
+{{stmt ACLang.errBound_powErrS}}
+
+An assumption's bound is a discharge, stated in the core's terms and read through
+`secure_id_iff`; an adaptive claim's strength is an `AC.AdvConstructsAgainst`
+(`advConstructs_within`); a `uc` claim fixes its classes in the core, and has none.
+
+{{stmt ACLang.secure_id_iff}}
 
 **ac-lang owns this algebra and its display; a model package owns its cost models and its bounds.**
-Time cannot be defined here — the morphisms a program is glued from are semantic and carry no cost
-— so a computational cost model comes with a model whose morphisms carry one. Two cost models are
-given. In the trivial one every distinguisher is within the one budget, and bounds are uniform.
-**Queries** can be counted in every model, since a distinguisher is a program and its questions are
-nodes of it:
+Time cannot be defined here: the morphisms a program is glued from are semantic and carry no cost.
+Cost is a property of how a distinguisher is written, which a model package's program language
+supplies. Two cost models are given. In the trivial one every distinguisher is within the one
+budget, and bounds are uniform. **Queries** can be counted in every model, since a distinguisher is
+a program and its questions are nodes of it:
 
 {{decl AC.Prog.Asks}}
 
@@ -471,16 +488,22 @@ Each classical converter the language generates is certified as it is generated 
 many questions it asks per question it answers, read off its code and proved by it
 (`acspec.certify`) — and a protocol is read through its definition down to its parties.
 
-**`#strength c in M`** shows the bound in `M` as a function of the budget `b` and the claim's
-parameters; `at b := …, n := …` evaluates it, in bits — in floating point, for display. What
+**`#strength c in M`** shows both bounds in `M` as functions of the budget `b` and the claim's
+parameters; `at b := …, n := …` evaluates them, in bits — in floating point, for display. What
 nothing provides — a bound on an assumption, what a converter costs — is *owed*: named in the bound
 and listed beneath it, never a failure. **`strength c in M`** declares `c.strength`, with what is
-owed as hypotheses, as an assumption is a hypothesis. Without `in M`, `#strength c` uses every cost
-model a discharge of the claim's assumptions is stated in, and claim panels show the same, folded.
+owed as hypotheses, as an assumption is a hypothesis; the claim itself is one too, unless a proof
+of it free of `sorry` is in scope. Without `in M`, `#strength c` uses every cost model a discharge
+of the claim's assumptions is stated in, and claim panels show the same, folded.
 
 {{example ACLangTest/Lang/Editor.lean#strength}}
 
 {{example ACLangTest/Lang/Editor.lean#queries}}
+
+**A guard keeps it so.** Every security statement the language declares — a claim's statement, a
+pipeline's proof, an adaptive claim's programmed reading, `c.strength` — is checked, as it is
+declared, to conclude one of the core's statements (`checkSecurity`); anything else is an internal
+error.
 
 ---
 

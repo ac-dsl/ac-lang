@@ -211,10 +211,58 @@ info: budget of twice_secure
 #guard_msgs in
 #budget twice_secure
 
+/-- info: strength of ring_eps
+  no cost model: no assumption of the claim is discharged in one -/
+#guard_msgs in
+#strength ring_eps
+
+-- #region strength
+/--
+info: strength of ring_eps
+  in queries
+    security      b ↦ ?f_eps b
+    availability  b ↦ 0
+    owed          ?bound_eps : ErrBound queries eps ?f_eps
+-/
+#guard_msgs in
+#strength ring_eps in queries
+
+strength ring_eps in queries
+
+/--
+info: ACLangTest.Editor.ring_eps.strength (claim : ring_eps.statement) (f_eps : queries.Budget → ℝ)
+  (bound_eps : ErrBound queries eps f_eps) (b : queries.Budget) :
+  AC.ConstructsAgainst (queries.cls b) (queries.cls b) BELL ring BELL (quiet.comp ring_eps.zeta) quiet
+    (ring_eps.sim.comp
+      (AC.Converter.relay { f := id, hIn := ring_secure.statement._proof_1, hOut := ring_secure.statement._proof_2 }))
+    (fun x => 0) fun x => f_eps (1 * (1 * 1) * b)
+-/
+#guard_msgs in
+#check ring_eps.strength
+
+/-- A bound on `eps`, as the core states one: `BELL` secure as its own ideal, against
+distinguishers asking at most `q` questions. -/
+@[discharges same_bell] theorem same_bell_queries :
+    ∀ q, AC.Secure (queries.cls q) BELL (AC.Converter.id _) BELL (AC.Converter.id _)
+      fun _ => (q : ℝ) / 2 ^ 128 :=
+  fun q => secure_id_iff.2 fun D _ => by simp; positivity
+
+/--
+info: strength of ring_eps
+  in queries
+    security      b ↦ ↑b / 2 ^ 128
+    availability  b ↦ 0
+    at b = 2 ^ 64: security 2^-64 (64 bits), availability 0: perfect, in floating point
+-/
+#guard_msgs in
+#strength ring_eps in queries at b := 2 ^ 64
+-- #endregion
+
 -- #region budget
-/-- `BELL` is as far from itself as anything is: nowhere. -/
-@[discharges same_bell] theorem same_bell_zero (D) : eps D = 0 := by
-  unfold eps; simp [AC.dist]
+/-- `BELL` is as far from itself as anything is: nowhere, against every distinguisher. -/
+@[discharges same_bell] theorem same_bell_perfect :
+    AC.Secure Set.univ BELL (AC.Converter.id _) BELL (AC.Converter.id _) fun _ => 0 :=
+  secure_id_iff.2 fun D _ => by simp
 
 /--
 info: budget of ring_eps
@@ -225,50 +273,27 @@ info: budget of ring_eps
     availability  D ↦ 0
   1 assumption over 1 step; 0 of 1 proved; no side condition
   assumptions
-    same_bell   eps   this file   discharged by same_bell_zero
+    same_bell   eps   this file   discharged by same_bell_perfect, discharged by same_bell_queries
 -/
 #guard_msgs in
 #budget ring_eps
 -- #endregion
 
-/-- info: strength of ring_eps
-  no cost model: no assumption of the claim has a bound `Strength M eps f` -/
-#guard_msgs in
-#strength ring_eps
-
--- #region strength
 /--
 info: strength of ring_eps
   in CostModel.trivial
-    bound   b ↦ ?f_eps b
-    owed    ?bound_eps : Strength CostModel.trivial eps ?f_eps
+    security      b ↦ 0
+    availability  b ↦ 0
+    at b = (): security 0: perfect, availability 0: perfect, in floating point
 -/
 #guard_msgs in
-#strength ring_eps in CostModel.trivial
-
-strength ring_eps in CostModel.trivial
-
-/-- What is owed is a hypothesis of the declared bound. -/
-example (f : Unit → ℝ) (h : Strength CostModel.trivial eps f) := ring_eps.strength f h
-
-/-- The trivial cost model's bounds are uniform. -/
-@[discharges same_bell] theorem same_bell_trivial : Strength CostModel.trivial eps fun _ => 0 :=
-  fun _ D _ => (same_bell_zero D).le
-
-/--
-info: strength of ring_eps
-  in CostModel.trivial
-    bound   b ↦ 0
-    at b = (): ε ≤ 0: perfect, in floating point
--/
-#guard_msgs in
-#strength ring_eps at b := ()
--- #endregion
+#strength ring_eps in CostModel.trivial at b := ()
 
 /--
 info: strength of twice_secure
   in CostModel.trivial
-    bound   b ↦ 0
+    security      b ↦ 0
+    availability  b ↦ 0
 -/
 #guard_msgs in
 #strength twice_secure in CostModel.trivial
@@ -277,28 +302,17 @@ info: strength of twice_secure
 /-- Each generated converter's questions are certified: the reduction asks one per question. -/
 example : ring_eps.rho.AsksPer 1 := ring_eps.rho.asks
 
-/-- A bound on `eps` against distinguishers asking at most `q` questions. -/
-@[discharges same_bell] theorem same_bell_queries : Strength queries eps fun q => (q : ℝ) / 2 ^ 128 :=
-  fun q D _ => by rw [same_bell_zero]; positivity
-
-/--
-info: strength of ring_eps
-  in queries
-    bound   b ↦ ↑b / 2 ^ 128
-    at b = 2 ^ 64: ε ≤ 2^-64 (64 bits), in floating point
--/
-#guard_msgs in
-#strength ring_eps in queries at b := 2 ^ 64
-
 protocol thrice := ring_eps ; ring_again
 claim thrice_secure : [ bell : BELL ] -[ thrice ]-> bell : BELL
 
 /--
 info: strength of thrice_secure
   in CostModel.trivial
-    bound   b ↦ 0
+    security      b ↦ 0
+    availability  b ↦ 0
   in queries
-    bound   b ↦ ↑b / 2 ^ 128
+    security      b ↦ ↑b / 2 ^ 128
+    availability  b ↦ 0
 -/
 #guard_msgs in
 #strength thrice_secure
@@ -318,9 +332,23 @@ strength thrice_secure in queries
 #guard_msgs in
 @[discharges nope] theorem not_one : True := trivial
 
-/-- error: the theorem does not mention `eps`, the error `same_bell` names -/
+/--
+error: a discharge of `same_bell` concludes `AC.Secure 𝒟 X (AC.Converter.id _) Y (AC.Converter.id _) ε`: its two resources, with nothing to build and nothing to simulate
+-/
 #guard_msgs in
-@[discharges same_bell] theorem unrelated : True := trivial
+@[discharges same_bell] theorem same_bell_zero (D) : eps D = 0 := by
+  unfold eps; simp [AC.dist]
+
+/-- A theorem that is not a security statement is never declared by the language. -/
+theorem not_security : True := trivial
+
+/--
+error: internal error: `ACLangTest.Editor.not_security` is not one of the core's security statements (`AC.Secure`, `AC.Available`, `AC.ConstructsAgainst`, `AC.Constructs`, `AC.AdvConstructsAgainst`, `AC.AdvConstructs`, `AC.UCAdaptiveConstructs`), and ac-lang states security no other way
+-/
+#guard_msgs in
+run_meta ACLang.Elab.checkSecurity ``not_security
+
+run_meta ACLang.Elab.checkSecurity ``thrice_secure.strength
 
 protocol ringC where
   assumes bell : BELL
@@ -355,10 +383,15 @@ where
 /--
 info: strength of ringC_adaptive
   in CostModel.trivial
-    bound   X ↦ b ↦ 0
+    security      X ↦ b ↦ 0
+    availability  X ↦ b ↦ 0
 -/
 #guard_msgs in
 #strength ringC_adaptive in CostModel.trivial
+
+strength ringC_adaptive in CostModel.trivial
+
+run_meta ACLang.Elab.checkSecurity ``ringC_adaptive.strength
 
 set_option acspec.showPanels false in
 /--

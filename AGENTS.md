@@ -19,8 +19,9 @@ the language its meaning. The priorities are security, then performance, then ev
   concludes an ac-core ε-2-cell statement (`AC.Secure`, `AC.Available`, `AC.ConstructsAgainst`,
   `AC.AdvConstructsAgainst`, `AC.UCAdaptiveConstructs`, or the special cases `AC.Constructs`,
   `AC.AdvConstructs`) against a class of distinguishers. Errors may be computed with and bounded; a
-  bound on an error is not a security statement. Today's
-  `Strength`-valued `c.strength` and `@[discharges]` violate this: `plans/security-is-core.md`.
+  bound on an error is not a security statement (`ErrBound` is arithmetic). Every security
+  statement ac-lang declares is checked to be the core's (`checkSecurity`); discharges must conclude
+  `AC.Secure` (`plans/security-is-core.md`, landed 2026-10-23).
 - **Proof time over compile time** (rule 0's performance, applied here). No precompiles; a thin elaborator, meaning in `Target`. Generated
   definitions are sealed (irreducible after their command); proofs must not unfold them to morphisms.
 - **Terse, literate code**; LOC matters. Module headers carry the prose; one manual (in ac-lang); model
@@ -76,11 +77,11 @@ decide.*
   - *Done when:* ac-otp's `quiet` needs no hand-written instances, its hand-written `IsEmpty`
     instance and its `erw`s are gone.
 
-- **`plans/security-is-core.md`** (first): make the cost layer conclude ac-core statements.
+- **`plans/security-is-core.md`**: landed except subtask 7 (R2, steps proved only against a cost
+  model's classes), deferred until an example needs it, with a syntax question for the user.
 - **`plans/vcvio-cost.md`**: the classical cost model from VCVio (mostly in ac-classical).
 - **Per-port query budgets.** `queries` counts one total; bounds such as `q_H`, `q_S` need a budget per
   port (`Budget := Port → ℕ` or similar) and per-port `AsksPer` certificates.
-- **Availability bounds.** `#strength` bounds only the security error.
 - **Certificates not generated** for converters with `for` loops, for scheme algorithms that ask
   questions, and for quantum converters: their cost shows as *owed*.
 - **`par` overhead** is `max k 1`-style and coarse; tighten if a real bound needs it.
@@ -107,8 +108,8 @@ A model package (ac-classical, ac-quantum, …) must provide:
   structurally: generated converters (`N`, `c.rho`, simulators) and the structural combinators
   (`parL`, `parR`, `relay`, `comp`, `absorbR`/`absorbL`, worlds), as `Queries.lean` does for queries.
 - **Assumption bounds** `@[discharges a]` for the computational assumptions it supports (e.g. from
-  VCVio advantages, as old `AC_Schnorr`'s `security_dlog`). Today they conclude `Strength M a.eps f`;
-  after `plans/security-is-core.md` they conclude an ac-core `AC.Secure` against the budget classes.
+  VCVio advantages, as old `AC_Schnorr`'s `security_dlog`), concluding
+  `∀ b, AC.Secure (M.cls b) X (Converter.id _) Y (Converter.id _) (fun _ => f b)`.
 - **Quantum (ac-quantum):** no `Eff`, so no automatic `AsksPer` certificates; it must supply its own
   certificates or overhead facts for quantum converters. Leakage reports are weaker with quantum
   data (entanglement is invisible to dataflow); document rather than fix.

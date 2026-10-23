@@ -11,8 +11,10 @@ meets its extensions: a protocol with corruptible parties is also generated corr
 unfolds one of them only on purpose (`rw [N]`, `unfold N`), never by accident down to morphisms. What
 is a type stays as it is: faces are reducible, and a statement is a `Prop`.
 
-**What each generated classical converter asks is certified** (`ACLang.Editor.Strength`), for the
-queries cost model, before it is sealed.
+**Every security statement it generates is the core's**: a claim's statement, a pipeline's proof
+and an adaptive claim's programmed reading are checked to conclude one of ac-core's statements
+(`checkSecurity`), as `c.strength` is. **What each generated classical converter asks is
+certified** (`ACLang.Editor.Strength`), for the queries cost model, before it is sealed.
 
 **Every declaration gets its panel** (`ACLang.Editor.Panel`), once it is elaborated and sealed: with
 a resource's leakage and a claim's budget and strength folded beneath.
@@ -30,7 +32,14 @@ namespace AcSpec
 
 open Lean Elab Command Meta ACLang.Elab
 
-/-- Run a command, certify what the classical converters it generated ask (`certifyAsks`), then
+/-- Does the generated `n` state security: a claim's statement, a pipeline's proof, an adaptive
+claim's programmed reading? -/
+def statesSecurity : Name → ConstantInfo → Bool
+  | .str _ "statement", .defnInfo _ | .str _ "proof", .thmInfo _ | .str _ "programmed", .thmInfo _ => true
+  | _, _ => false
+
+/-- Run a command, check that every security statement it generated is the core's
+(`checkSecurity`), certify what the classical converters it generated ask (`certifyAsks`), then
 make the definitions it generated irreducible. -/
 def sealed (k : CommandElab) : CommandElab := fun stx => do
   let before := (← getEnv).constants.map₂
@@ -38,6 +47,9 @@ def sealed (k : CommandElab) : CommandElab := fun stx => do
   let env ← getEnv
   let news := env.constants.map₂.foldl (init := #[]) fun acc n c =>
     if before.contains n || !(c matches .defnInfo _) then acc else acc.push n
+  let secured := env.constants.map₂.foldl (init := #[]) fun acc n c =>
+    if !before.contains n && statesSecurity n c then acc.push n else acc
+  secured.forM fun n => liftTermElabM (checkSecurity n)
   news.forM fun n => liftTermElabM (certifyAsks n)
   let ns ← liftTermElabM <| news.foldlM (init := #[]) fun acc n => do
     let some (.defnInfo d) := env.find? n | return acc
