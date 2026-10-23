@@ -163,6 +163,9 @@ def mkRegistry {α : Type} (strip : α → α) (name : Name := by exact decl_nam
 /-- Every resource declared so far, by name, with its source. -/
 initialize resourceExt : Registry Syntax ← mkRegistry forImport
 
+/-- Every resource's binders: its parameters, and the instances what it holds needs. -/
+initialize resBindersExt : Registry (Array Syntax) ← mkRegistry (·.map forImport)
+
 /-! ## What a guard established: S9 -/
 
 /-- What was established, keyed by what is read: `value x`, `head xs`, `tail xs`, `get m k`. -/

@@ -104,40 +104,66 @@ deriving Inhabited
 /-- Every blocking converter declared so far, by the resource it blocks. -/
 initialize blockingExt : Registry Blocking ← mkRegistry fun b => { b with pattern := forImport b.pattern }
 
-/-- **Elaborate `blocking b (params) for E of R := …`**, or `:= skip`. -/
-def elabBlocking (stx : Syntax) (skip : Bool) : CommandElabM Unit := do
-  let N := stx[1]!.getId
-  unless stx[4]!.getId == `E do throwErrorAt stx[4]! "a blocking converter blocks `E`"
-  let r ← readRes stx[6]!
-  let .leaf _ t := r | throwErrorAt stx[6]! "a blocking converter blocks one resource"
-  let (c, _, _, _) ← resRef t
-  let params := stx[2]!.getArgs
+/-- The instances the resource `c`, referred to at `args`, was declared with, that a declaration
+with parameters `params` cannot find: those its parameters need. -/
+def resInstances (c : Name) (args : Array Term) (params : Array Syntax) : CommandElabM (Array Syntax) := do
+  let bs := ((resBindersExt.getState (← getEnv)).find? c).getD #[]
+  let sub := (binderNames bs).toList.zip (args.map (·.raw)).toList
+  let names := binderNames params
+  bs.foldlM (init := #[]) fun acc b => do
+    unless b.isOfKind ``instBinder do return acc
+    let b' := substNames sub b
+    if !mentions names b'[2]! || (← synthesizable (params ++ acc) ⟨b'[2]!⟩) then return acc
+    return acc.push b'
+
+/-- **A blocking converter `N` (params) for `E` of the resource `t`**: `skip`, or its items. What
+the resource needs of its arguments, it needs too. -/
+def genBlocking (N : Name) (params : Array Syntax) (t : Syntax) (items : Option (Array Syntax))
+    (ref : Syntax) : CommandElabM Unit := do
+  let (c, _, _, args) ← resRef t
+  let params := params ++ (← resInstances c args params)
   let inner ← faceOfRef t .eve
   let mut outQs : Array Question := #[]
   let mut fields : Array Field := #[]
   let mut handlers : Array Handler := #[]
-  unless skip do
-    for it in stx[8]!.getArgs do
-      match it.getKind with
-      | ``AcSpec.ifaceOne | ``AcSpec.ifaceMany =>
-        let f := (← readItems #[it]).faces[0]!
-        unless f.name == `out do throwErrorAt it "a blocking converter's outside is `out`"
-        outQs := f.questions
-      | ``AcSpec.stateDef | ``AcSpec.stateDraw => fields := fields ++ (← readItems #[it]).fields
-      | ``AcSpec.handler => handlers := handlers.push { stx := it }
-      | _ => throwErrorAt it "a blocking converter holds its outside, state and handlers"
+  for it in items.getD #[] do
+    match it.getKind with
+    | ``AcSpec.ifaceOne | ``AcSpec.ifaceMany =>
+      let f := (← readItems #[it]).faces[0]!
+      unless f.name == `out do throwErrorAt it "a blocking converter's outside is `out`"
+      outQs := f.questions
+    | ``AcSpec.stateDef | ``AcSpec.stateDraw => fields := fields ++ (← readItems #[it]).fields
+    | ``AcSpec.handler => handlers := handlers.push { stx := it }
+    | _ => throwErrorAt it "a blocking converter holds its outside, state and handlers"
   let M ← model
   let held := (← outQs.mapM fun q => return #[← payloadType q.payload, ← payloadType q.answer]).flatten
-  let binders := params.map (⟨·⟩) ++ (← instBinders M params held stx)
+  let binders := params.map (⟨·⟩) ++ (← instBinders M params held ref)
   let args := (binderNames params).map fun n => (mkIdent n : Term)
-  let outer ← if skip then pure (View.sum #[]) else do
+  let outer ← if items.isNone then pure (View.sum #[]) else do
     genFace N M binders { name := `out, questions := outQs }
     let full := (← getCurrNamespace) ++ N
     pure (.face full `out outQs (← refTo (full ++ `out) args) false)
-  genConv N inner outer fields handlers stx (params := params)
+  genConv N inner outer fields handlers ref (params := params)
   let b : Blocking :=
     { decl := (← getCurrNamespace) ++ N, params := binderNames params, pattern := t, out := outQs }
   modifyEnv (blockingExt.addEntry · (c, b))
+
+/-- **Elaborate `blocking b (params) for E of R := …`**, or `:= skip`. -/
+def elabBlocking (stx : Syntax) (skip : Bool) : CommandElabM Unit := do
+  unless stx[4]!.getId == `E do throwErrorAt stx[4]! "a blocking converter blocks `E`"
+  let .leaf _ t ← readRes stx[6]! | throwErrorAt stx[6]! "a blocking converter blocks one resource"
+  genBlocking stx[1]!.getId stx[2]!.getArgs t (if skip then none else some stx[8]!.getArgs) stx
+
+/-- **A resource nobody attacks needs no blocking declaration**: with no adversarial face, it is
+blocked by `N.skip`, which asks nothing. A `blocking` declared for it replaces it. -/
+def autoBlocking (stx : Syntax) : CommandElabM Unit := do
+  let it ← readResource stx
+  unless it.eve.questions.isEmpty do return
+  let N := stx[1]!.getId
+  let params := stx[2]!.getArgs
+  let args := (binderNames params).map fun n => (mkIdent n : Term)
+  let t ← if args.isEmpty then pure (mkIdent N).raw else pure (← `($(mkIdent N) $args*)).raw
+  genBlocking (N ++ `skip) params t none stx
 
 /-- The blocking converter for a resource reference, at its arguments, and its benign outside. -/
 def blockingFor (t : Syntax) : CommandElabM (Term × View) := do

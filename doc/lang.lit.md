@@ -192,6 +192,12 @@ that assumes or builds the resource uses it.
 
 {{example ACLangTest/Lang/Protocol.lean#blocking}}
 
+A resource with no adversarial face is blocked by `N.skip`, generated with it; a declared blocking
+replaces it. A blocking converter needs what its resource needs of their common arguments — a
+uniform draw, `Fintype` and `Nonempty` — and takes it as the resource does.
+
+{{example ACLangTest/Lang/Protocol.lean#keyblock}}
+
 **Systems.** `resource N := π on [ … ]` is the protocol run on what it assumes: a resource in its
 own right, with the faces of what `π` builds and its components' adversarial faces. It is assumed,
 compared and blocked like any resource.
@@ -361,7 +367,8 @@ the programmed reading as soon as it holds.
 generated is irreducible: a proof unfolds one only on purpose (`rw [N]`, `unfold N`), never by
 accident down to morphisms, and a failed unification fails fast. What is a type stays as it is —
 faces are reducible and a statement is a `Prop` — and so do a claim's real and ideal worlds, for
-claims compose term for term. To look inside a generated definition, say so, `unseal N in`.
+claims compose term for term. To look inside a generated definition, say so, `unseal N in`; to look
+inside everything a declaration generated, `unseal_spec N in` — its panel lists what that is.
 
 **Classical reasoning happens in Lean.** A classical converter is equivalent to a stack of two when
 a map of states makes running the one and running the stack agree — an equation between Lean code,

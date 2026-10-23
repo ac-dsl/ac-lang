@@ -79,6 +79,7 @@ def DeclCtx.emitSystem (d : DeclCtx) (K : Name) (H E : Term) (stx : Syntax) : Co
         AC.Converter (AC.Interface.empty (C := $(d.M))) (($H).iface ⊕ᵢ ($E).iface) :=
       ($(← d.app `res)).toConv.comp (AC.Converter.relay ($(mkIdent (K ++ `sumRelabel)) $H $E))))
   modifyEnv (resourceExt.addEntry · (d.ns ++ d.N, stx))
+  modifyEnv (resBindersExt.addEntry · (d.ns ++ d.N, d.binders.map (·.raw)))
 
 /-- The port of question `q` of a resource's `fi`-th face, `E` last. -/
 def resourcePort (nHonest fi : Nat) (f : Face) (q : Question) : CommandElabM Term := do

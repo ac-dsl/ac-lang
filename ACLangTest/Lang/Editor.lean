@@ -43,6 +43,11 @@ resource BELL where
 
 blocking quiet for E of BELL := skip
 
+-- What a declaration generated is sealed; `unseal_spec` unseals all of it, for a proof that
+-- computes with it.
+unseal_spec BELL in
+example : BELL.res = ACLang.CIface.Handler.res BELL.init BELL.handler := rfl
+
 /--
 info: leakage of BELL
   A.Ring   nothing

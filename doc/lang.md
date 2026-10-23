@@ -196,7 +196,7 @@ inductive Eff (I : CIface C) (α : Type) : Type 1
   /-- Ask `q` at port `i`, and continue with `k` of the answer. -/
   | ask (i : I.Port) (q : I.Q i) (k : I.A i → Eff I α) : Eff I α
 ```
-<sub>`ACLang.Eff` — ACLang/Target/Eff/Defs.lean:87</sub>
+<sub>`ACLang.Eff` — ACLang/Target/Eff/Defs.lean:88</sub>
 
 A **classical handler** for the ports of `O`, over the inside `I`, with classical state `Ts`:
 for each port, a Lean function of the question and the state's values to code computing the answer
@@ -206,18 +206,19 @@ and the next values.
 abbrev CIface.Handler (I O : CIface C) (Ts : List (RegTy C)) :=
   ∀ j, O.Q j → Vals Ts → Eff I (O.A j × Vals Ts)
 ```
-<sub>`ACLang.CIface.Handler` — ACLang/Target/Eff/Defs.lean:191</sub>
+<sub>`ACLang.CIface.Handler` — ACLang/Target/Eff/Defs.lean:194</sub>
 
-**A classical resource**: a handler that asks nothing.
+**A classical resource**: a handler that asks nothing. Reducible, as `conv` is: its `State` must
+reduce where a proof computes with it.
 
 ```lean
-def CIface.Handler.res {O : CIface C} {Ts : List (RegTy C)} (init : Eff (CIface.empty (C := C)) (Vals Ts))
+@[reducible] def CIface.Handler.res {O : CIface C} {Ts : List (RegTy C)} (init : Eff (CIface.empty (C := C)) (Vals Ts))
     (h : CIface.Handler CIface.empty O Ts) : Resource O.iface where
   State := ctx (regs Ts)
   init := (init.toProg (Γ := []) fun v => .ret (writeVals Ts v)).close
   step j := (h.answer j).close
 ```
-<sub>`ACLang.CIface.Handler.res` — ACLang/Target/Eff/Defs.lean:211</sub>
+<sub>`ACLang.CIface.Handler.res` — ACLang/Target/Eff/Defs.lean:214</sub>
 
 **A classical converter**, from its handler and its initial code.
 
@@ -228,7 +229,7 @@ def CIface.Handler.res {O : CIface C} {Ts : List (RegTy C)} (init : Eff (CIface.
   init := (init.toProg (Γ := []) fun v => .ret (writeVals Ts v)).close
   answer := h.answer
 ```
-<sub>`ACLang.CIface.Handler.conv` — ACLang/Target/Eff/Defs.lean:204</sub>
+<sub>`ACLang.CIface.Handler.conv` — ACLang/Target/Eff/Defs.lean:207</sub>
 
 A drawn field, `state face : Bool <-$ uniform Bool`, is drawn when the resource is prepared:
 
@@ -407,6 +408,24 @@ blocking idle (T : Type) for E of BOX T := skip
 ```
 <sub>ACLangTest/Lang/Protocol.lean:71</sub>
 
+A resource with no adversarial face is blocked by `N.skip`, generated with it; a declared blocking
+replaces it. A blocking converter needs what its resource needs of their common arguments — a
+uniform draw, `Fintype` and `Nonempty` — and takes it as the resource does.
+
+```lean
+-- A key nobody attacks: no adversarial face, so `KEYT.skip` blocks it, generated.
+resource KEYT (K : Type) where
+  interface A : Read => Value K
+  state k : K <-$ uniform K
+  rule read: on A.Read do reply A.Value k
+
+example (K : Type) [Fintype K] [Nonempty K] := KEYT.skip K
+
+-- A blocking declared for it replaces it, and needs, as `KEYT` does, `Fintype K` and `Nonempty K`.
+blocking still (K : Type) for E of KEYT K := skip
+```
+<sub>ACLangTest/Lang/Protocol.lean:88</sub>
+
 **Systems.** `resource N := π on [ … ]` is the protocol run on what it assumes: a resource in its
 own right, with the faces of what `π` builds and its components' adversarial faces. It is assumed,
 compared and blocked like any resource.
@@ -415,7 +434,7 @@ compared and blocked like any resource.
 -- The relay, run on its wire: a resource in its own right, Eve at the wire.
 resource RELAYED := relay on [ wire : WIRE M ]
 ```
-<sub>ACLangTest/Lang/Protocol.lean:170</sub>
+<sub>ACLangTest/Lang/Protocol.lean:185</sub>
 
 ---
 
@@ -447,7 +466,7 @@ where
 /-- The claim is a statement of the core. -/
 example : Prop := relay_secure.statement M
 ```
-<sub>ACLangTest/Lang/Protocol.lean:88</sub>
+<sub>ACLangTest/Lang/Protocol.lean:103</sub>
 
 A reduction is declared in the `where` block too, from the game's faces to the claim's outside:
 
@@ -472,7 +491,7 @@ where
     on out.wire.Read => reply out.wire.Wire []
     on out.wire.Inject _ => reply out.wire.Done
 ```
-<sub>ACLangTest/Lang/Protocol.lean:103</sub>
+<sub>ACLangTest/Lang/Protocol.lean:118</sub>
 
 A claim's error after `available within` is its availability error, the one against a benign
 outside. A simulator may run resources of its own (`simulator sim uses [ … ] := …`).
@@ -668,7 +687,7 @@ protocol relayC where
       reply out.Got x
     corrupted: passive
 ```
-<sub>ACLangTest/Lang/Protocol.lean:141</sub>
+<sub>ACLangTest/Lang/Protocol.lean:156</sub>
 
 Every corruptible party is an instance of one **engine**: the party's answers, whether it is
 corrupted, and a record of what it was asked and answered.
@@ -894,7 +913,8 @@ theorem AdvConstructs.takeover (hZ : Prog.DownClosed (· ∈ Zs)) {K : Converter
 generated is irreducible: a proof unfolds one only on purpose (`rw [N]`, `unfold N`), never by
 accident down to morphisms, and a failed unification fails fast. What is a type stays as it is —
 faces are reducible and a statement is a `Prop` — and so do a claim's real and ideal worlds, for
-claims compose term for term. To look inside a generated definition, say so, `unseal N in`.
+claims compose term for term. To look inside a generated definition, say so, `unseal N in`; to look
+inside everything a declaration generated, `unseal_spec N in` — its panel lists what that is.
 
 **Classical reasoning happens in Lean.** A classical converter is equivalent to a stack of two when
 a map of states makes running the one and running the stack agree — an equation between Lean code,
@@ -966,7 +986,7 @@ where
       n <- game.E.Count
       reply out.E.Rang n
 ```
-<sub>ACLangTest/Lang/Editor.lean:171</sub>
+<sub>ACLangTest/Lang/Editor.lean:176</sub>
 
 **Statuses are read off the environment, never declared.** A claim is *proved by* `T` when `T` is a
 theorem concluding its statement; `T`'s hypotheses are what it *needs*; `sorryAx` among its axioms
@@ -1020,7 +1040,7 @@ info: budget of ring_eps
 #guard_msgs in
 #budget ring_eps
 ```
-<sub>ACLangTest/Lang/Editor.lean:262</sub>
+<sub>ACLangTest/Lang/Editor.lean:267</sub>
 
 **What a resource reveals: `#leakage R`.** A syntactic dataflow pass over the rules: per question,
 the fields its answer reveals by value, those its rules' guards read — which an answer reveals by
@@ -1061,7 +1081,7 @@ info: leakage of COM
 #guard_msgs in
 #leakage COM
 ```
-<sub>ACLangTest/Lang/Editor.lean:57</sub>
+<sub>ACLangTest/Lang/Editor.lean:62</sub>
 
 **Navigation.** A declared name is the binder of what it generated, so Lean's symbol search
 (Ctrl+T) and go-to-definition find resources, protocols, claims (their statements) and assumptions
@@ -1249,7 +1269,7 @@ info: strength of ring_eps
 #guard_msgs in
 #strength ring_eps in queries at b := 2 ^ 64
 ```
-<sub>ACLangTest/Lang/Editor.lean:220</sub>
+<sub>ACLangTest/Lang/Editor.lean:225</sub>
 
 ```lean
 /-- Each generated converter's questions are certified: the reduction asks one per question. -/
@@ -1272,7 +1292,7 @@ info: strength of thrice_secure
 
 strength thrice_secure in queries
 ```
-<sub>ACLangTest/Lang/Editor.lean:302</sub>
+<sub>ACLangTest/Lang/Editor.lean:307</sub>
 
 **A guard keeps it so.** Every security statement the language declares — a claim's statement, a
 pipeline's proof, an adaptive claim's programmed reading, `c.strength` — is checked, as it is

@@ -84,6 +84,21 @@ blocking flush (T : Type) for E of WIRE T :=
 blocking idle (T : Type) for E of BOX T := skip
 -- #endregion
 
+-- #region keyblock
+-- A key nobody attacks: no adversarial face, so `KEYT.skip` blocks it, generated.
+resource KEYT (K : Type) where
+  interface A : Read => Value K
+  state k : K <-$ uniform K
+  rule read: on A.Read do reply A.Value k
+
+example (K : Type) [Fintype K] [Nonempty K] := KEYT.skip K
+
+-- A blocking declared for it replaces it, and needs, as `KEYT` does, `Fintype K` and `Nonempty K`.
+blocking still (K : Type) for E of KEYT K := skip
+-- #endregion
+
+example (K : Type) [Fintype K] [Nonempty K] := still K
+
 -- #region claim
 claim relay_secure : [ wire : WIRE M ] -[ relay, 0 ]-> box : BOX M
 where

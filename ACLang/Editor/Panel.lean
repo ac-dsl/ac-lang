@@ -132,6 +132,10 @@ def generatedFor (decl : Name) : CommandElabM (Array String) := do
     try return (← liftCoreM <| PrettyPrinter.ppCommand ⟨s⟩).pretty 100
     catch _ => return s.prettyPrint.pretty
 
+/-- What each declaration generated and made irreducible, by the declaration: what
+`unseal_spec` unseals. -/
+initialize sealedExt : Registry (Array Name) ← mkRegistry id
+
 /-- The report as text. -/
 def Report.text (r : Report) : String :=
   "\n".intercalate ((if r.status.isEmpty then r.title else s!"{r.title}    {r.status}") :: r.body.toList)
@@ -211,6 +215,22 @@ def plainReport (kind : String) (keys : List String) (stx : Syntax) : CommandEla
     let t := l.trimAscii.toString
     if !t.isEmpty && (keys.isEmpty || keys.any (t.startsWith ·)) then some ("  " ++ t) else none
   return { title := s!"{kind} {stx[1]!.getId}", body := lines.toArray, decl := ← declared stx }
+
+/-! ## `unseal_spec` -/
+
+/-- **`unseal_spec N … in cmd`**: `cmd`, with everything the declarations `N …` generated
+reducible again — what a proof about them computes with. -/
+syntax (name := unsealSpec) "unseal_spec " (ppSpace ident)+ " in " command : command
+
+@[command_elab unsealSpec] def elabUnsealSpec : CommandElab := fun stx => do
+  let m := sealedExt.getState (← getEnv)
+  let ns ← stx[1]!.getArgs.foldlM (init := #[]) fun acc id => do
+    let some (_, ns) ← findRecorded m id
+      | throwErrorAt id "`{id.getId}` is not a declaration of the language in scope"
+    return acc ++ ns
+  if ns.isEmpty then elabCommand stx[3]!; return
+  let ids := ns.map fun n => mkIdent (`_root_ ++ n)
+  elabCommand (← `(command| unseal $ids* in $(⟨stx[3]!⟩)))
 
 /-! ## `#generated` -/
 

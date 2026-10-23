@@ -8,8 +8,9 @@ meets its extensions: a protocol with corruptible parties is also generated corr
 `ACLang.Adaptive` does.
 
 **Generated definitions are irreducible**, once their command is done: a proof about a specification
-unfolds one of them only on purpose (`rw [N]`, `unfold N`), never by accident down to morphisms. What
-is a type stays as it is: faces are reducible, and a statement is a `Prop`.
+unfolds one of them only on purpose (`rw [N]`, `unfold N`, or `unseal_spec N in` for all that `N`
+generated, listed on its panel), never by accident down to morphisms. What is a type stays as it
+is: faces are reducible, and a statement is a `Prop`.
 
 **Every security statement it generates is the core's**: a claim's statement, a pipeline's proof
 and an adaptive claim's programmed reading are checked to conclude one of ac-core's statements
@@ -41,7 +42,7 @@ def statesSecurity : Name → ConstantInfo → Bool
 /-- Run a command, check that every security statement it generated is the core's
 (`checkSecurity`), certify what the classical converters it generated ask (`certifyAsks`), then
 make the definitions it generated irreducible. -/
-def sealed (k : CommandElab) : CommandElab := fun stx => do
+def sealed (k : CommandElab) : Syntax → CommandElabM (Array Name) := fun stx => do
   let before := (← getEnv).constants.map₂
   k stx
   let env ← getEnv
@@ -56,8 +57,10 @@ def sealed (k : CommandElab) : CommandElab := fun stx => do
     if isMatcherCore env n || isInstanceCore env n ||
         getReducibilityStatusCore env n != .semireducible then return acc
     else if ← forallTelescope d.type fun _ b => pure b.isSort then return acc
-    else return acc.push (mkIdent (`_root_ ++ n))
-  unless ns.isEmpty do elabCommand (← `(attribute [irreducible] $ns*))
+    else return acc.push n
+  unless ns.isEmpty do
+    elabCommand (← `(attribute [irreducible] $(ns.map fun n => mkIdent (`_root_ ++ n))*))
+  return ns
 
 /-- **`model M`**: the model the file's specifications are written in — a model such as the
 classical or the quantum one, or a variable, for a specification written for every model. -/
@@ -75,11 +78,16 @@ def declares (stx : Syntax) : CommandElabM Unit := do
   let some c := [ns ++ id.getId ++ `statement, ns ++ id.getId].find? (← getEnv).contains | return
   liftTermElabM do Term.addTermInfo' id (← mkConstWithLevelParams c) (isBinder := true) |> discard
 
-/-- Elaborate a declaration, seal what it generated, and attach its panel. -/
+/-- Elaborate a declaration, seal what it generated — recorded, for `unseal_spec` — and attach its
+panel, which lists what was sealed. -/
 def declaration (k : CommandElab) (report : Syntax → CommandElabM Report) : CommandElab := fun stx => do
-  sealed k stx
+  let ns ← sealed k stx
+  modifyEnv (sealedExt.addEntry · ((← getCurrNamespace) ++ stx[1]!.getId, ns))
   declares stx
-  attachPanel stx (← report stx)
+  let r ← report stx
+  let rel ← ns.mapM fun n => relText (toString n)
+  attachPanel stx (if ns.isEmpty then r else
+    { r with folds := r.folds.push ("sealed (unseal_spec)", " ".intercalate rel.toList) })
 
 /-- A resource's report, with its leakage report folded beneath. -/
 def resourcePanel (stx : Syntax) : CommandElabM Report := do
@@ -103,7 +111,8 @@ def claimPanel (stx : Syntax) : CommandElabM Report := do
   let st := if st.isEmpty then #[] else #[("strength", "\n".intercalate st.toList)]
   return { r with folds := #[("budget", "\n".intercalate ls.toList)] ++ st }
 
-@[command_elab acResource] def elabResourceCmd : CommandElab := declaration elabResource resourcePanel
+@[command_elab acResource] def elabResourceCmd : CommandElab :=
+  declaration (fun stx => do elabResource stx; autoBlocking stx) resourcePanel
 @[command_elab acResourceWith] def elabResourceWithCmd : CommandElab :=
   declaration elabResourceWith resourcePanel
 @[command_elab acScheme] def elabSchemeCmd : CommandElab := declaration elabScheme (plainReport "scheme" [])
