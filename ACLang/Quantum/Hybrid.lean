@@ -75,6 +75,4 @@ def QIface.sumRelabel (I J : QIface C) : Relabel (I.sum J).iface (I.iface ⊕ᵢ
   hIn i := by cases i <;> rfl
   hOut i := by cases i <;> rfl
 
-instance QIface.isEmpty_empty : IsEmpty (QIface.empty (C := C)).iface.Port := inferInstanceAs (IsEmpty PEmpty)
-
 end ACLang

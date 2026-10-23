@@ -396,7 +396,7 @@ def CIface.Handler.besideHom (h₂ : CIface.Handler M O T₂) (i₂ : Eff (CIfac
       rw [run_comp_answer, run_iso' (attachRelayIso _ R), run_comp_answer]
       simp only [CIface.Handler.besideRaw]
       rw [rename_inl, run_rename]
-      simp [run, attachRelayIso, CIface.sumRelabel, CIface.sumRelabel']
+      simp [run, attachRelayIso, CIface.sumRelabel]
       monoidal
     | .inr a => by
       rw [run_comp_answer, run_iso' (attachRelayIso _ R), run_comp_answer]

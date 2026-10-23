@@ -72,14 +72,15 @@ of one interface, so a converter sitting on several resources asks at their sum.
   canA | .inl i => I.canA i | .inr j => J.canA j
 
 /-- The sum at the classical level *is* the sum in the core, port by port: the relabelling a relay
-between the two is built from. -/
-def CIface.sumRelabel (I J : CIface C) : Relabel (I.sum J).iface (I.iface ⊕ᵢ J.iface) where
+between the two is built from. Reducible, as the relabellings of the core are, so that a relay's
+ports reduce where a proof computes with it. -/
+@[reducible] def CIface.sumRelabel (I J : CIface C) : Relabel (I.sum J).iface (I.iface ⊕ᵢ J.iface) where
   f := id
   hIn i := by cases i <;> rfl
   hOut i := by cases i <;> rfl
 
 /-- The same, the other way. -/
-def CIface.sumRelabel' (I J : CIface C) : Relabel (I.iface ⊕ᵢ J.iface) (I.sum J).iface where
+@[reducible] def CIface.sumRelabel' (I J : CIface C) : Relabel (I.iface ⊕ᵢ J.iface) (I.sum J).iface where
   f := id
   hIn i := by cases i <;> rfl
   hOut i := by cases i <;> rfl
@@ -170,10 +171,12 @@ def toProg {Γ : List C} {B : C} : Eff I α → (α → Prog I.iface (ctx Γ) B)
 
 end Eff
 
-/-! ## Handlers -/
+/-! ## Handlers
 
-instance : IsEmpty (CIface.empty (C := C)).iface.Port := inferInstanceAs (IsEmpty PEmpty)
-
+`CIface.empty.iface.Port` is `PEmpty` at reducible transparency, so Mathlib's `IsEmpty PEmpty` is
+found for it. An instance stated for `CIface.empty (C := C)` would be keyed at `IsEmpty PEmpty`
+too, with `C` left for instance search to guess: it sent every `IsEmpty PEmpty` search into the
+categories of Mathlib until it timed out. -/
 
 /-- Look at the registers of `Ts`, which make up the whole context, and continue with a Lean
 function of their values. -/
@@ -208,8 +211,9 @@ def CIface.Handler.answer {I O : CIface C} {Ts : List (RegTy C)} (h : CIface.Han
   init := (init.toProg (Γ := []) fun v => .ret (writeVals Ts v)).close
   answer := h.answer
 
-/-- **A classical resource**: a handler that asks nothing. -/
-def CIface.Handler.res {O : CIface C} {Ts : List (RegTy C)} (init : Eff (CIface.empty (C := C)) (Vals Ts))
+/-- **A classical resource**: a handler that asks nothing. Reducible, as `conv` is: its `State` must
+reduce where a proof computes with it. -/
+@[reducible] def CIface.Handler.res {O : CIface C} {Ts : List (RegTy C)} (init : Eff (CIface.empty (C := C)) (Vals Ts))
     (h : CIface.Handler CIface.empty O Ts) : Resource O.iface where
   State := ctx (regs Ts)
   init := (init.toProg (Γ := []) fun v => .ret (writeVals Ts v)).close
