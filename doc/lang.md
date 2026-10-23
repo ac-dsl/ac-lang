@@ -196,7 +196,7 @@ inductive Eff (I : CIface C) (α : Type) : Type 1
   /-- Ask `q` at port `i`, and continue with `k` of the answer. -/
   | ask (i : I.Port) (q : I.Q i) (k : I.A i → Eff I α) : Eff I α
 ```
-<sub>`ACLang.Eff` — ACLang/Target/Eff/Defs.lean:88</sub>
+<sub>`ACLang.Eff` — ACLang/Target/Eff/Defs.lean:99</sub>
 
 A **classical handler** for the ports of `O`, over the inside `I`, with classical state `Ts`:
 for each port, a Lean function of the question and the state's values to code computing the answer
@@ -206,7 +206,7 @@ and the next values.
 abbrev CIface.Handler (I O : CIface C) (Ts : List (RegTy C)) :=
   ∀ j, O.Q j → Vals Ts → Eff I (O.A j × Vals Ts)
 ```
-<sub>`ACLang.CIface.Handler` — ACLang/Target/Eff/Defs.lean:194</sub>
+<sub>`ACLang.CIface.Handler` — ACLang/Target/Eff/Defs.lean:205</sub>
 
 **A classical resource**: a handler that asks nothing. Reducible, as `conv` is: its `State` must
 reduce where a proof computes with it.
@@ -218,7 +218,7 @@ reduce where a proof computes with it.
   init := (init.toProg (Γ := []) fun v => .ret (writeVals Ts v)).close
   step j := (h.answer j).close
 ```
-<sub>`ACLang.CIface.Handler.res` — ACLang/Target/Eff/Defs.lean:214</sub>
+<sub>`ACLang.CIface.Handler.res` — ACLang/Target/Eff/Defs.lean:225</sub>
 
 **A classical converter**, from its handler and its initial code.
 
@@ -229,7 +229,7 @@ reduce where a proof computes with it.
   init := (init.toProg (Γ := []) fun v => .ret (writeVals Ts v)).close
   answer := h.answer
 ```
-<sub>`ACLang.CIface.Handler.conv` — ACLang/Target/Eff/Defs.lean:207</sub>
+<sub>`ACLang.CIface.Handler.conv` — ACLang/Target/Eff/Defs.lean:218</sub>
 
 A drawn field, `state face : Bool <-$ uniform Bool`, is drawn when the resource is prepared:
 
@@ -1214,11 +1214,13 @@ def Asks : {A B : C} → Prog P A B → ℕ → Prop
 theorem overhead_asks {α : Converter P Q} {k : ℕ} (hα : α.AsksPer k) :
     Overhead queries α fun (q : ℕ) => k * q := ⋯
 ```
-<sub>`ACLang.overhead_asks` — ACLang/Target/Cost/Queries.lean:243</sub>
+<sub>`ACLang.overhead_asks` — ACLang/Target/Cost/Queries.lean:249</sub>
 
 Each classical converter the language generates is certified as it is generated — `N.asks`, how
 many questions it asks per question it answers, read off its code and proved by it
-(`acspec.certify`) — and a protocol is read through its definition down to its parties.
+(`acspec.certify`), and `N.askCode`, the same of its handler's code, which is what a model's own
+cost model reads (ac-classical's VCVio queries) — and a protocol is read through its definition down
+to its parties.
 
 **`#strength c in M`** shows both bounds in `M` as functions of the budget `b` and the claim's
 parameters; `at b := …, n := …` evaluates them, in bits — in floating point, for display. What
