@@ -115,6 +115,26 @@ register_option acspec.certify : Bool := {
   descr := "certify what each generated classical converter asks, for the queries cost model"
 }
 
+/-- **A proof that the handler `h` asks at most `k` questions** (`h.AsksPer k`), from its code:
+through each port, each answer received, each branch, by `simp`. `H`, when `h` is a sealed
+handler's name applied, is unfolded first. -/
+def proveCodeAsks (h : Expr) (k : Nat) (H : Option Name := none) : TermElabM (Option Expr) := do
+  let goal ← mkAppM ``ACLang.CIface.Handler.AsksPer #[h, mkNatLit k]
+  let mv ← mkFreshExprMVar goal
+  let unfoldH : Array (TSyntax `tactic) ← match H with
+    | some H => pure #[← `(tactic| unfold $(mkIdent H):ident)]
+    | none => pure #[]
+  let tacs : Array (TSyntax `tactic) := #[← `(tactic| unfold ACLang.CIface.Handler.AsksPer),
+      ← `(tactic| intro j q v)] ++ unfoldH ++
+    #[← `(tactic| repeat' (first | (intro _) | split | simp))]
+  try
+    let gs ← Term.withoutErrToSorry <| Tactic.run mv.mvarId! (tacs.forM Tactic.evalTactic)
+    unless gs.isEmpty do return none
+  catch _ => return none
+  let code ← instantiateMVars mv
+  if code.hasMVar || code.hasSyntheticSorry then return none
+  return some code
+
 /-- **Certify what a classical converter asks**: `N.askCode : h.AsksPer k` for its handler's code,
 and `N.asks : N.AsksPer k` from it, `k` read off the handler, both tagged
 `@[overhead]`. The first is what a model's cost model reads a generated converter by (ac-classical's
@@ -131,18 +151,8 @@ def certifyAsks (N : Name) : TermElabM Unit := do
     let some H := h.getAppFn.constName? | return none
     let some hv := (← getConstInfo H).value? | return none
     let some k ← queriesIn hv | return none
-    -- the code: `h.AsksPer k`
     let codeGoal ← mkAppM ``ACLang.CIface.Handler.AsksPer #[h, mkNatLit k]
-    let mv ← mkFreshExprMVar codeGoal
-    let tacs : Array (TSyntax `tactic) := #[← `(tactic| unfold ACLang.CIface.Handler.AsksPer),
-      ← `(tactic| intro j q v),
-      ← `(tactic| unfold $(mkIdent H):ident), ← `(tactic| first | (split <;> simp) | simp | cases j)]
-    try
-      let gs ← Term.withoutErrToSorry <| Tactic.run mv.mvarId! (tacs.forM Tactic.evalTactic)
-      unless gs.isEmpty do return none
-    catch _ => return none
-    let code ← instantiateMVars mv
-    if code.hasMVar || code.hasSyntheticSorry then return none
+    let some code ← proveCodeAsks h k H | return none
     -- the converter: `N.AsksPer k`, by `conv_asksPer`
     let lhs := mkAppN (← mkConstWithLevelParams N) xs
     let goal ← mkAppM ``AC.Converter.AsksPer #[lhs, mkNatLit k]
@@ -223,6 +233,14 @@ obligation. A converter no theorem is about is read through its definition, down
 about: a protocol, to its parties' converters. -/
 partial def findFact (goal : Expr) (depth : Nat := 16) : MetaM (Option (Expr × Array Expr)) := do
   if depth == 0 then return none
+  -- the code of a handler with no certificate (one written inline, a lambda): proved from its code
+  if goal.isAppOf ``ACLang.CIface.Handler.AsksPer then
+    let h := goal.appFn!.appArg!.headBeta
+    if h.isLambda then
+      if let some k ← queriesIn h then
+        let k' := goal.appArg!
+        if ← isDefEq k' (mkNatLit k) then
+          if let some p ← (proveCodeAsks h k).run' then return some (p, #[])
   for (thm, _) in (overheadExt.getState (← getEnv)).toList do
     let r? ← commitWhenSome? do
       let some (p, hs) ← applyThm thm goal | return none
