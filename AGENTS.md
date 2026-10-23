@@ -30,6 +30,52 @@ the language its meaning. The priorities are security, then performance, then ev
 
 ## Pending in ac-lang
 
+**From ac-otp: proving a claim** (2026-10-22; `../ac-otp/AGENTS.md`, findings L1–L4, K3). The
+pad's spec is 90 lines against 230 by hand and elaborated as written, but no claim of the language
+has ever been proved, and the first proof on generated systems (one simulation of the pad, in
+`../ac-otp/ACOtp/Lang.lean`) cost 114k heartbeats against 7.3k for the same step by hand. A language
+whose claims cannot be proved as cheaply as the hand-written ones is not doing its job, so these
+tasks come before new features. *Their order against `plans/security-is-core.md` is the user's to
+decide.*
+
+- [ ] **1. Prove the pad's claim end to end** (L3): `otp_secure.statement` in ac-otp, from the
+  generated systems. Blocked on ac-classical's converter reading (`../ac-classical/AGENTS.md`, K3;
+  prototyped in ac-otp). Tasks 2–5 are what made the first simulation expensive; do them first or
+  alongside.
+  - *Done when:* `otp_secure.statement` is proved in `../ac-otp/ACOtp/Lang.lean` with the standard
+    axioms, and its cost is within a small factor of the hand proof (`../ac-otp/ACOtp/Secure.lean`,
+    ~27k heartbeats for its three simulations), recorded both ways.
+- [ ] **2. Make `CIface.Handler.res` reducible** (L4), as `Handler.conv` is. As a plain `def`, a
+  generated resource's `State` is opaque at `simp`'s transparency, so morphisms typed through it
+  silently fail to match; Lean refuses `attribute [local reducible]` on it from outside, and ac-otp
+  goes through a reducible copy (`resR`).
+  - *Done when:* ac-otp drops `resR`, `./build.sh test` and `../ac-core/scripts/stack.sh` are green,
+    timings before and after recorded.
+- [ ] **3. Relays whose ports reduce** (L4). Generated relays use `CIface.sumRelabel` (`f := id`, a
+  plain `def`) and the protocol's regrouping relabellings, written as structure literals. Their port
+  maps do not reduce for `simp`; rewriting them with a `simp` lemma changes the types but not the
+  `hIn`/`hOut` proofs, leaving ill-typed terms (`dsimp` is needed), and their `eqToHom`s are between
+  objects equal but not syntactically (ac-otp's `eqToHom_det`).
+  - *Do:* make the relabellings reducible with port equations that hold by `rfl` at reducible
+    transparency, or build them from ac-core's named relabellings once ac-core's task 2 gives those
+    port equations.
+  - *Done when:* ac-otp's `sumRelabel_f`, `dsimp` passes and `eqToHom_det` are not needed.
+- [ ] **4. Unsealing, in one line** (L4). One simulation needed seven generated names unsealed,
+  found by trial and error. Sealing stays (proof time); add a way to unseal everything one command
+  generated (e.g. `unseal_spec otp_secure`), and list the generated names on the panel.
+  - *Done when:* ac-otp's `unseal` lines are one per declaration used.
+- [ ] **5. Small frictions** (L2, L4).
+  - `blocking` does not read off its resource's instances, as other commands do: `KEY K` draws
+    uniformly, and `blocking quiet (K : Type) for E of KEY K := skip` fails on `Fintype K`. A resource
+    with no adversarial face could get its `skip` blocker without a declaration.
+  - With `ACLang` imported, instance search for `IsEmpty CIface.empty.iface.Port`, even for
+    `IsEmpty PEmpty`, times out; find the looping instance.
+  - With ac-classical: `simp` lemmas about `PMF` miss on values typed by register carriers
+    (`(reg KlPMF Bool).carrier`) and need `erw`. Check whether the register instance chain from
+    `CanHold` is the cause.
+  - *Done when:* ac-otp's `quiet` needs no hand-written instances, its hand-written `IsEmpty`
+    instance and its `erw`s are gone.
+
 - **`plans/security-is-core.md`** (first): make the cost layer conclude ac-core statements.
 - **`plans/vcvio-cost.md`**: the classical cost model from VCVio (mostly in ac-classical).
 - **Per-port query budgets.** `queries` counts one total; bounds such as `q_H`, `q_S` need a budget per
@@ -72,6 +118,7 @@ A model package (ac-classical, ac-quantum, …) must provide:
 - **ac-classical:** VCVio as a dependency, the denotation bridge, its cost models:
   `plans/vcvio-cost.md`.
 - **ac-otp:** the example driving the stack; its findings land in the `AGENTS.md` they concern.
+  Phase 5 (the pad's claim in the language): one simulation proved, at 15 times the hand cost (above).
 - **ac-quantum:** the repo does not exist yet.
 - **Packaging:** the `path = "../…"` requires and `packagesDir` lines in the dependents' lakefiles
   become git requires once ac-lang is published. ac-lang keeps a KlPMF test fixture, because
