@@ -59,6 +59,13 @@ def genFace (N : Name) (M : Term) (binders : Array (TSyntax ``bracketedBinder)) 
       canQ := $(← alt (inst ·.payload))
       canA := $(← alt (inst ·.answer))))
 
+/-- `N.F`, the face `F` of the resource `B` it is declared from (`resource N := B with …`): the same
+ports, so that `N` and `B` are compared, and assumed apart, on one interface. -/
+def aliasFace (d : DeclCtx) (B : Name) (f : Face) : CommandElabM Unit := do
+  emit (← `(command|
+    @[reducible] noncomputable def $(mkIdent (d.N ++ f.name)) $(d.binders)* : ACLang.CIface $(d.M) :=
+      $(← refTo (B ++ f.name) d.args)))
+
 /-! ## Resources -/
 
 /-- A resource's `N.H` and `N.O`, of faces of the kind `K` (`ACLang.CIface` or `ACLang.QIface`):

@@ -122,7 +122,8 @@ A drawn field, `state face : Bool <-$ uniform Bool`, is drawn when the resource 
 
 {{example ACLangTest/Lang/Resource.lean#coin}}
 
-`resource N := M with …` is `M`'s declaration, its named rules replaced:
+`resource N := M with …` is `M`'s declaration, its named rules replaced, on `M`'s faces — so an
+assumption compares the two on one interface (`assumption a : e := M ~[e] N`):
 
 {{example ACLangTest/Lang/Resource.lean#with}}
 

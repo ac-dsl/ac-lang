@@ -23,14 +23,16 @@ def genConv (N : Name) (inner outer : View) (fields : Array Field) (handlers : A
   if ← isQuantumConv inner outer fields params then genConvQ N inner outer fields handlers ref params fill
   else genConvC N inner outer fields handlers ref params fill
 
-/-- **Elaborate `resource N (params) where …`.** -/
-def elabResource (stx : Syntax) : CommandElabM Unit := do
+/-- **Elaborate `resource N (params) where …`**; with `facesOf := B`, on `B`'s faces. -/
+def elabResource (stx : Syntax) (facesOf : Option Name := none) : CommandElabM Unit := do
   let it ← readResource stx
   if ← holdsQuantum (← model) stx[2]!.getArgs it.fields (it.faces.flatMap (·.questions)) then
     elabResourceQ stx it
-  else elabResourceC stx it
+  else elabResourceC stx it facesOf
 
-/-- **Elaborate `resource N := M with …`**: `M`'s declaration, its named rules replaced. -/
+/-- **Elaborate `resource N := M with …`**: `M`'s declaration, its named rules replaced, on `M`'s
+faces (classical resources): `N` and `M` have one interface, so that an assumption can compare
+them. -/
 def elabResourceWith (stx : Syntax) : CommandElabM Unit := do
   let base ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo stx[3]!
   let some src := (resourceExt.getState (← getEnv)).find? base
@@ -44,6 +46,6 @@ def elabResourceWith (stx : Syntax) : CommandElabM Unit := do
   let items := src[4]!.getArgs.map fun it =>
     if it.isOfKind ``AcSpec.rule then (repl.find? (·[1]!.getId == it[1]!.getId)).getD it
     else it
-  elabResource ((src.setArg 1 stx[1]!).setArg 4 (src[4]!.setArgs items))
+  elabResource ((src.setArg 1 stx[1]!).setArg 4 (src[4]!.setArgs items)) (facesOf := some base)
 
 end ACLang.Elab

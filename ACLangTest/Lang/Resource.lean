@@ -67,6 +67,11 @@ resource SILENT := WIRE with
 unseal SILENT.res WIRE.res in
 example : (SILENT.res Nat).State = (WIRE.res Nat).State := rfl
 
+/-- A resource declared from another has its faces: the two are compared on one interface. -/
+example : SILENT.H Nat = WIRE.H Nat := rfl
+
+assumption silenced : eps_silent := WIRE Nat ~[eps_silent] SILENT Nat
+
 /-- The coin is a system of the core. -/
 example : AC.Converter AC.Interface.empty ((COIN.H).iface ⊕ᵢ (COIN.E).iface) := COIN
 

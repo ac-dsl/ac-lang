@@ -245,7 +245,8 @@ resource COIN where
 ```
 <sub>ACLangTest/Lang/Resource.lean:19</sub>
 
-`resource N := M with …` is `M`'s declaration, its named rules replaced:
+`resource N := M with …` is `M`'s declaration, its named rules replaced, on `M`'s faces — so an
+assumption compares the two on one interface (`assumption a : e := M ~[e] N`):
 
 ```lean
 resource SILENT := WIRE with

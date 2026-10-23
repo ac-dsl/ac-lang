@@ -56,12 +56,15 @@ def readResource (stx : Syntax) : CommandElabM Items := do
   return it
 
 /-- **Elaborate `resource N (params) where …`**, classically: its rules are classical code. -/
-def elabResourceC (stx : Syntax) (it : Items) : CommandElabM Unit := do
+def elabResourceC (stx : Syntax) (it : Items) (facesOf : Option Name := none) : CommandElabM Unit := do
   let held ← it.faces.foldlM (init := it.fields.map (·.type)) fun acc f => do
     return acc ++ (← f.questions.flatMapM fun q => do return #[← payloadType q.payload, ← payloadType q.answer])
   let d ← declCtx stx[1]!.getId stx[2]!.getArgs held stx[4]!
   let faces := it.honest.push it.eve
-  for f in faces do genFace d.N d.M d.binders f
+  for f in faces do
+    match facesOf with
+    | some B => aliasFace d B f
+    | none => genFace d.N d.M d.binders f
   let (H, E, O) ← d.emitFaces `ACLang.CIface it.honest
   let st ← cState d.M it.fields
   d.emitInitC it.fields st
