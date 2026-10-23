@@ -509,6 +509,17 @@ of the claim's assumptions is stated in, and claim panels show the same, folded.
 
 {{example ACLangTest/Lang/Editor.lean#queries}}
 
+**Bits under a conjecture.** A cost model that cannot measure time — none can, of a Lean function —
+has no true bound below `1` on a computational assumption: a distinguisher computes a discrete
+logarithm, at no cost. What is true is a reduction's bound, in terms of a *defined* quantity: the
+best advantage of an explicit reduction within the budget. A number then needs an estimate of that
+quantity — how well the best attack known does with those resources — and **`@[conjecture f] def est`**
+declares one: `#strength … at` evaluates with `est` in place of `f`, and says so. An estimate is a
+function, never a `Prop`: it enters no theorem, and `c.strength` keeps `f`. `at` also fixes a
+constant (`Fintype.card := 2 ^ 256`), every application of it.
+
+{{example ACLangTest/Lang/Conjecture.lean#conjecture}}
+
 **A guard keeps it so.** Every security statement the language declares — a claim's statement, a
 pipeline's proof, an adaptive claim's programmed reading, `c.strength` — is checked, as it is
 declared, to conclude one of the core's statements (`checkSecurity`); anything else is an internal

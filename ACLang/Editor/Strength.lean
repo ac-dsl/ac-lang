@@ -27,7 +27,10 @@ claim is one too when no proof of it, free of `sorry`, is in scope.
 
 **`#strength c in M at n := 128, b := 2^64`** fixes parameters and the budget, and prints the bounds
 as numbers and in bits. That figure is computed in floating point, for display only; the theorem
-is the bound. Without `in M`, `#strength c` uses every cost model a discharge of the claim's
+is the bound. `at` also fixes a constant, every application of it (`Fintype.card := 2 ^ 256`). A
+quantity with an estimate declared by **`@[conjecture f] def est`** — the best attack known, where
+`f` is the best advantage of an explicit reduction — is evaluated by its estimate, and the figure
+says so: an estimate never enters a theorem. Without `in M`, `#strength c` uses every cost model a discharge of the claim's
 assumptions is stated in. Claim panels show the same, folded. A `uc` claim fixes its classes in the
 core, and has no strength here.
 -/
@@ -55,6 +58,33 @@ initialize registerBuiltinAttribute {
     unless ← Meta.MetaM.run' (Meta.isProp (← getConstInfo decl).type) do
       throwError "`{decl}` is not a theorem"
     modifyEnv (overheadExt.addEntry · (decl, ()))
+}
+
+/-! ## Conjectures: estimates, for display only -/
+
+/-- Every estimate tagged `@[conjecture f]`, with the quantity `f` it estimates. -/
+initialize conjectureExt : Registry Name ← mkRegistry id
+
+/-- **`@[conjecture f]`** on `def est : … → ℝ`: `est` estimates the quantity `f`, of the same type
+— typically how well the best attack known does with the resources of a budget, where `f` is the
+best advantage of an explicit reduction within it. `#strength … at` evaluates a bound mentioning `f`
+with `est` in its place, and says so. **Display only**: an estimate is a function, never a `Prop`,
+and enters no theorem; `c.strength` keeps `f`. -/
+syntax (name := conjecture) &"conjecture " ident : attr
+
+initialize registerBuiltinAttribute {
+  name := `conjecture
+  descr := "an estimate of a quantity in a bound, for #strength's display; never in a theorem"
+  add := fun decl stx _ => do
+    let f ← realizeGlobalConstNoOverloadWithInfo stx[1]
+    let ci ← getConstInfo decl
+    unless ci matches .defnInfo _ do throwError "`{decl}` is not a definition: an estimate is a function"
+    Meta.MetaM.run' do
+      unless ← Meta.forallTelescopeReducing ci.type fun _ r => Meta.isDefEq r (mkConst ``Real) do
+        throwError "`{decl}` is not a function into `ℝ`"
+      unless ← Meta.isDefEq ci.type (← getConstInfo f).type do
+        throwError "`{decl}` and `{f}` do not have the same type"
+    modifyEnv (conjectureExt.addEntry · (decl, f))
 }
 
 /-! ## Certificates: what classical code asks -/
@@ -537,15 +567,37 @@ def strengthLines (c : Name) (M? : Option Term) (at_ : Array (Name × Term) := #
         unless at_.isEmpty do
           let mut (va, vs) := (fa, fs)
           let mut fixed := #[]
+          -- the conjectures: each estimated quantity, replaced by its estimate
+          let mut conj := #[]
+          for (est, f) in (conjectureExt.getState (← getEnv)).toList do
+            unless va.containsConst (· == f) || vs.containsConst (· == f) do continue
+            let sub (e : Expr) : Expr := e.replace fun x =>
+              if x.isConstOf f then some (mkConst est x.constLevels!) else none
+            (va, vs) := (sub va, sub vs)
+            conj := conj.push s!"{f} by {est}"
           for (n, t) in at_ do
-            if n == `b then
+            let e ← if n == `b then
               let e ← Term.elabTermEnsuringType t (← budgetOf M)
               (va, vs) := (va.beta #[e], vs.beta #[e])
+              pure e
             else if let some x ← xs.findM? fun x => return (← x.fvarId!.getUserName) == n then
               let e ← Term.elabTermEnsuringType t (← inferType x)
               (va, vs) := (va.replaceFVar x e, vs.replaceFVar x e)
-            else throwErrorAt t "`{n}` is neither the budget `b` nor a parameter of the claim"
-            fixed := fixed.push s!"{n} = {← ppExpr (← Term.elabTerm t none)}"
+              pure e
+            else if let some c ← (try some <$> realizeGlobalConstNoOverload (mkIdent n) catch _ => pure none) then
+              -- a constant: every application of it, by the value (`Fintype.card := 2 ^ 256`)
+              let ty ← forallTelescopeReducing (← getConstInfo c).type fun ys r =>
+                return if ys.any (r.containsFVar ·.fvarId!) then none else some r
+              let some ty := ty | throwErrorAt t "`{n}`'s values have no one type: give a parameter instead"
+              let e ← Term.elabTermEnsuringType t ty
+              let sub (v : Expr) : Expr := v.replace fun x => if x.getAppFn.isConstOf c then some e else none
+              (va, vs) := (sub va, sub vs)
+              pure e
+            else throwErrorAt t "`{n}` is neither the budget `b`, a parameter of the claim, nor a constant"
+            fixed := fixed.push s!"{n} = {← ppExpr (← instantiateMVars e)}"
+          unless conj.isEmpty do
+            out := out.push s!"    under conjecture {", ".intercalate conj.toList}: the best attack known, \
+              not a theorem (the cost model does not measure time)"
           Term.synthesizeSyntheticMVarsNoPostponing
           let num (v : Expr) : TermElabM String := do
             let v ← instantiateMVars v

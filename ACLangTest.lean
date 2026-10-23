@@ -15,3 +15,4 @@ import ACLangTest.Lang.Scheme
 import ACLangTest.Lang.Quantum
 import ACLangTest.Lang.Meaning
 import ACLangTest.Lang.Editor
+import ACLangTest.Lang.Conjecture

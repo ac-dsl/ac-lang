@@ -1296,6 +1296,62 @@ strength thrice_secure in queries
 ```
 <sub>ACLangTest/Lang/Editor.lean:307</sub>
 
+**Bits under a conjecture.** A cost model that cannot measure time — none can, of a Lean function —
+has no true bound below `1` on a computational assumption: a distinguisher computes a discrete
+logarithm, at no cost. What is true is a reduction's bound, in terms of a *defined* quantity: the
+best advantage of an explicit reduction within the budget. A number then needs an estimate of that
+quantity — how well the best attack known does with those resources — and **`@[conjecture f] def est`**
+declares one: `#strength … at` evaluates with `est` in place of `f`, and says so. An estimate is a
+function, never a `Prop`: it enters no theorem, and `c.strength` keeps `f`. `at` also fixes a
+constant (`Fintype.card := 2 ^ 256`), every application of it.
+
+```lean
+/-- The best advantage against `same_lamp` within `q` questions: defined, not computed. -/
+def lamp_best (q : ℕ) : ℝ := sSup {x | ∃ D ∈ queries.cls q, x = eps D}
+
+/-- `eps` within the square root of its best advantage (it is `0`: any bound holds). -/
+@[discharges same_lamp] theorem same_lamp_best :
+    ∀ q, AC.Secure (queries.cls q) LAMP (AC.Converter.id _) LAMP (AC.Converter.id _)
+      fun _ => Real.sqrt (lamp_best q) :=
+  fun _ => secure_id_iff.2 fun D _ => by simp [Real.sqrt_nonneg]
+
+/--
+info: strength of pass_eps
+  in queries
+    security      b ↦ √(lamp_best b)
+    availability  b ↦ 0
+    at b = 2 ^ 64: security not a number: fix the budget `b` and every parameter the bound depends on, availability 0: perfect, in floating point
+-/
+#guard_msgs in
+#strength pass_eps in queries at b := 2 ^ 64
+
+-- A constant is fixed like a parameter: each application of it, by the value.
+/--
+info: strength of pass_eps
+  in queries
+    security      b ↦ √(lamp_best b)
+    availability  b ↦ 0
+    at b = 2 ^ 64, lamp_best = 2 ^ (-128): security 2^-64 (64 bits), availability 0: perfect, in floating point
+-/
+#guard_msgs in
+#strength pass_eps in queries at b := 2 ^ 64, lamp_best := 2 ^ (-128 : ℤ)
+
+/-- The best attack known on a 256-bit secret, with `q` tries: `q² / 2^256`. -/
+@[conjecture lamp_best] def lamp_guess (q : ℕ) : ℝ := (q : ℝ) ^ 2 / 2 ^ 256
+
+/--
+info: strength of pass_eps
+  in queries
+    security      b ↦ √(lamp_best b)
+    availability  b ↦ 0
+    under conjecture lamp_best by lamp_guess: the best attack known, not a theorem (the cost model does not measure time)
+    at b = 2 ^ 64: security 2^-64 (64 bits), availability 0: perfect, in floating point
+-/
+#guard_msgs in
+#strength pass_eps in queries at b := 2 ^ 64
+```
+<sub>ACLangTest/Lang/Conjecture.lean:54</sub>
+
 **A guard keeps it so.** Every security statement the language declares — a claim's statement, a
 pipeline's proof, an adaptive claim's programmed reading, `c.strength` — is checked, as it is
 declared, to conclude one of the core's statements (`checkSecurity`); anything else is an internal

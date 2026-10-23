@@ -329,7 +329,7 @@ strength thrice_secure in queries
 #guard_msgs in
 #print axioms thrice_secure.strength
 
-/-- error: `n` is neither the budget `b` nor a parameter of the claim -/
+/-- error: `n` is neither the budget `b`, a parameter of the claim, nor a constant -/
 #guard_msgs in
 #strength ring_eps at n := 3
 
