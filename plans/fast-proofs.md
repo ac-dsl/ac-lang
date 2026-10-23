@@ -62,7 +62,13 @@ reduces port by port.
 - Update `ACLangTest/Lang/Meaning.lean` (pins `N`'s shape), the pad (`Lang.lean`), the manual.
 - *Done when:* stack green; pad components (KEY, AUT, SEC) measured again.
 
-## Phase 2 — state as one register holding a named structure (§2)
+## Phase 2 — state as one register holding a named structure (§2) — measured, dropped
+
+*Measured 2026-10-23:* `SEC` written by hand with its state as one register of a structure
+(`{ s with msg := … }`) against the generated field-per-register `SEC`: the same equivalence proof
+costs 12.2k against 12.7k (4%). Not measurably faster, so dropped (user: "whatever is faster"); no
+`canEquiv` requirement on models. Readable states come from Phase 3 instead, where the user states a
+coupling on the fused worlds' states. The original idea:
 - Elaborator (`Elab/Decl.lean` `cState`, `Elab/Resource.lean`, `Elab/Converter.lean`, `Elab/Stmt.lean`):
   generate `structure N.State where msg : Option M; released : Bool` (fields as declared); the
   state is **one register** of `N.State` (`Ts = [RegTy.of N.State]`); handlers read `s.msg`, write
