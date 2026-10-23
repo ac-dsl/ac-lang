@@ -104,4 +104,20 @@ info: strength of pass_eps
 #guard_msgs in
 @[conjecture lamp_best] theorem lamp_thm : True := trivial
 
+-- A discharge of an assumption with parameters: the check finds them by unification.
+resource BOX (T : Type) where
+  interface A : Put T => Done
+  interface E : Peek => Seen Bool
+  state full : Bool := false
+  rule put: on A.Put _ do full := true
+                          reply A.Done
+  rule peek: on E.Peek do reply E.Seen full
+
+variable (U : Type) in
+assumption same_box : eps_box := BOX U ~[eps_box] BOX U
+
+@[discharges same_box] theorem same_box_perfect (T : Type) :
+    AC.Secure Set.univ (BOX T) (AC.Converter.id _) (BOX T) (AC.Converter.id _) fun _ => 0 :=
+  secure_id_iff.2 fun D _ => by simp
+
 end ACLangTest.Conjecture

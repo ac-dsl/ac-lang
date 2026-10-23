@@ -417,11 +417,14 @@ def boundOf (p : Expr) : MetaM Expr := do
 
 /-- **A real number, in floating point**, for display: arithmetic, `log`, `exp`, `sqrt`, casts;
 definitions are unfolded. -/
-partial def evalFloat (e : Expr) : MetaM (Option Float) := do
+partial def evalFloat (e : Expr) (sub : Expr → Option Expr := fun _ => none) :
+    MetaM (Option Float) := do
   let e := (← instantiateMVars e).headBeta
+  -- a constant fixed by `at`, or a conjectured quantity, wherever it appears, unfolded or not
+  if let some v := sub e then return ← evalFloat v sub
   let bin (f : Float → Float → Float) : MetaM (Option Float) := do
-    let some a ← evalFloat (e.getArg! 4) | return none
-    let some b ← evalFloat (e.getArg! 5) | return none
+    let some a ← evalFloat (e.getArg! 4) sub | return none
+    let some b ← evalFloat (e.getArg! 5) sub | return none
     return some (f a b)
   match e.getAppFn.constName?, e.getAppNumArgs with
   | some ``HAdd.hAdd, 6 => bin (· + ·)
@@ -429,18 +432,22 @@ partial def evalFloat (e : Expr) : MetaM (Option Float) := do
   | some ``HMul.hMul, 6 => bin (· * ·)
   | some ``HDiv.hDiv, 6 => bin (· / ·)
   | some ``HPow.hPow, 6 => bin Float.pow
-  | some ``Neg.neg, 3 => return (← evalFloat (e.getArg! 2)).map (- ·)
-  | some ``Inv.inv, 3 => return (← evalFloat (e.getArg! 2)).map (1 / ·)
+  | some ``Max.max, 4 | some ``Min.min, 4 => do
+    let some a ← evalFloat (e.getArg! 2) sub | return none
+    let some b ← evalFloat (e.getArg! 3) sub | return none
+    return some (if e.isAppOf ``Max.max then max a b else min a b)
+  | some ``Neg.neg, 3 => return (← evalFloat (e.getArg! 2) sub).map (- ·)
+  | some ``Inv.inv, 3 => return (← evalFloat (e.getArg! 2) sub).map (1 / ·)
   | some ``OfNat.ofNat, 3 => return (e.getArg! 1).rawNatLit?.map Nat.toFloat
-  | some ``Nat.cast, 3 | some ``NatCast.natCast, 3 | some ``Int.cast, 3 => evalFloat (e.getArg! 2)
-  | some `Real.log, 1 => return (← evalFloat (e.getArg! 0)).map Float.log
-  | some `Real.exp, 1 => return (← evalFloat (e.getArg! 0)).map Float.exp
-  | some `Real.sqrt, 1 => return (← evalFloat (e.getArg! 0)).map Float.sqrt
+  | some ``Nat.cast, 3 | some ``NatCast.natCast, 3 | some ``Int.cast, 3 => evalFloat (e.getArg! 2) sub
+  | some `Real.log, 1 => return (← evalFloat (e.getArg! 0) sub).map Float.log
+  | some `Real.exp, 1 => return (← evalFloat (e.getArg! 0) sub).map Float.exp
+  | some `Real.sqrt, 1 => return (← evalFloat (e.getArg! 0) sub).map Float.sqrt
   | _, _ =>
     if let some n := e.rawNatLit? then return some n.toFloat
-    if let some e' ← unfoldDefinition? e then return ← evalFloat e'
+    if let some e' ← unfoldDefinition? e then return ← evalFloat e' sub
     let e' ← whnf e
-    if e' != e then evalFloat e' else return none
+    if e' != e then evalFloat e' sub else return none
 
 /-- A non-negative number, to two decimals. -/
 def fmt2 (x : Float) : String :=
@@ -587,11 +594,14 @@ def strengthLines (c : Name) (M? : Option Term) (at_ : Array (Name × Term) := #
           let mut fixed := #[]
           -- the conjectures: each estimated quantity, replaced by its estimate
           let mut conj := #[]
+          let mut conjs : Array (Name × Name) := #[]
+          let mut consts : Array (Name × Expr) := #[]
           for (est, f) in (conjectureExt.getState (← getEnv)).toList do
             unless va.containsConst (· == f) || vs.containsConst (· == f) do continue
             let sub (e : Expr) : Expr := e.replace fun x =>
               if x.isConstOf f then some (mkConst est x.constLevels!) else none
             (va, vs) := (sub va, sub vs)
+            conjs := conjs.push (est, f)
             conj := conj.push s!"{f} by {est}"
           for (n, t) in at_ do
             let e ← if n == `b then
@@ -610,6 +620,7 @@ def strengthLines (c : Name) (M? : Option Term) (at_ : Array (Name × Term) := #
               let e ← Term.elabTermEnsuringType t ty
               let sub (v : Expr) : Expr := v.replace fun x => if x.getAppFn.isConstOf c then some e else none
               (va, vs) := (sub va, sub vs)
+              consts := consts.push (c, e)
               pure e
             else throwErrorAt t "`{n}` is neither the budget `b`, a parameter of the claim, nor a constant"
             fixed := fixed.push s!"{n} = {← ppExpr (← instantiateMVars e)}"
@@ -617,9 +628,15 @@ def strengthLines (c : Name) (M? : Option Term) (at_ : Array (Name × Term) := #
             out := out.push s!"    under conjecture {", ".intercalate conj.toList}: the best attack known, \
               not a theorem (the cost model does not measure time)"
           Term.synthesizeSyntheticMVarsNoPostponing
+          -- what `at` fixes and the conjectures say, also inside definitions the bound unfolds to
+          let sub (x : Expr) : Option Expr :=
+            match consts.find? (x.getAppFn.isConstOf ·.1) with
+            | some (_, v) => some v
+            | none => (conjs.find? (x.getAppFn.isConstOf ·.2)).map fun (est, _) =>
+                mkAppN (mkConst est x.getAppFn.constLevels!) x.getAppArgs
           let num (v : Expr) : TermElabM String := do
             let v ← instantiateMVars v
-            let x ← if v.hasFVar || v.hasExprMVar || v.isLambda then pure none else evalFloat v
+            let x ← if v.hasExprMVar || v.isLambda then pure none else evalFloat v sub
             return match x with
               | some x => bitsOf x
               | none => "not a number: fix the budget `b` and every parameter the bound depends on"

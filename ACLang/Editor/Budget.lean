@@ -59,7 +59,9 @@ def checkDischarge (thm eps : Name) (a : Name) : MetaM Unit := do
     let e ← mkConstWithFreshMVarLevels eps
     let n := (← lambdaTelescope ((← getConstInfo eps).value?.getD e) fun xs _ => pure xs.size) - 1
     let (ms, _, _) ← forallMetaBoundedTelescope (← inferType e) n
-    let ok ← withTransparency .all <| withLocalDeclD `D (← whnfR (← inferType (mkAppN e ms))).bindingDomain!
+    -- the distinguisher's interface is the theorem's, so that unification finds `eps`'s parameters
+    let some P := (← whnfR (← inferType X)).getAppArgs.back? | throwError "not a resource: {X}"
+    let ok ← withTransparency .all <| withLocalDeclD `D (← mkAppM ``AC.Distinguisher #[P])
       fun D => do try isDefEq (mkApp (mkAppN e ms) D) (← mkAppM ``AC.dist #[D, X, Y]) catch _ => pure false
     unless ok do throwError "the theorem is about other resources than `{a.getString!}`'s"
 
