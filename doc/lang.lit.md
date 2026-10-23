@@ -493,7 +493,9 @@ a program and its questions are nodes of it:
 
 Each classical converter the language generates is certified as it is generated — `N.asks`, how
 many questions it asks per question it answers, read off its code and proved by it
-(`acspec.certify`) — and a protocol is read through its definition down to its parties.
+(`acspec.certify`), and `N.askCode`, the same of its handler's code, which is what a model's own
+cost model reads (ac-classical's VCVio queries) — and a protocol is read through its definition down
+to its parties.
 
 **`#strength c in M`** shows both bounds in `M` as functions of the budget `b` and the claim's
 parameters; `at b := …, n := …` evaluates them, in bits — in floating point, for display. What

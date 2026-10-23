@@ -75,4 +75,14 @@ def QIface.sumRelabel (I J : QIface C) : Relabel (I.sum J).iface (I.iface ⊕ᵢ
   hIn i := by cases i <;> rfl
   hOut i := by cases i <;> rfl
 
+/-- A resource on the hybrid sum, on the core's sum: the same steps, port by port (as
+`CIface.unsum`). -/
+@[reducible] def QIface.unsum {I J : QIface C} (R : Resource (I.sum J).iface) :
+    Resource (I.iface ⊕ᵢ J.iface) where
+  State := R.State
+  init := R.init
+  step
+    | .inl i => R.step (.inl i)
+    | .inr j => R.step (.inr j)
+
 end ACLang

@@ -22,9 +22,9 @@ theorem means {α : Sort _} (a b : α) (_ : a = b) : True := trivial
 variable (M : Type) (n : ℕ)
 
 unseal COIN in
-/-- A resource is its handler run from its preparation, its faces side by side as the core's sum;
-`resource N := M with …` is `M`, a rule replaced. -/
-example : True := means COIN (COIN.res.toConv.comp (AC.Converter.relay (CIface.sumRelabel COIN.H COIN.E))) rfl
+/-- A resource is its handler run from its preparation, read port by port on the core's sum of its
+faces, with no relay between; `resource N := M with …` is `M`, a rule replaced. -/
+example : True := means COIN (CIface.unsum COIN.res).toConv rfl
 unseal COIN.res in example : True := means COIN.res (CIface.Handler.res COIN.init COIN.handler) rfl
 unseal SILENT.res WIRE.res in example : True := means (SILENT.res Nat).State (WIRE.res Nat).State rfl
 

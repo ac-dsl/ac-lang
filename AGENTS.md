@@ -74,7 +74,7 @@ its `AGENTS.md`).
 **Pending, from the above** (not started):
 - **Generic flat readings.** The six component proofs are mechanical, and the resource ones are
   the most expensive (AUT, SEC 18k each). A lemma proved once — a classical resource system
-  `N.res.toConv.comp (relay (sumRelabel H E))` is `≈` the flat resource whose steps are its
+  `(CIface.unsum N.res).toConv` is `≈` the flat resource whose steps are its
   handler's kernels — would remove them; for converters, a generated flat (`Prog`) reading with
   its `≈` would remove the rest. Either belongs in ac-classical/ac-helpers; measure against ~145k.
 - **Blocking and the simulator** cost 16.7k against 2.7k by hand: the blockers are generated

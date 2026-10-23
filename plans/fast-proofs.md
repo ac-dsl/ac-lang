@@ -44,7 +44,12 @@ The original measurement plan:
 - Targets: **pad proof from generated systems ≤ the hand proof (~30k)**; pad file elaboration and
   ac-lang test time not worse than today.
 
-## Phase 1 — resources without a relay (§3)
+## Phase 1 — resources without a relay (§3) [x] (this commit)
+
+*Landed:* `CIface.unsum`/`QIface.unsum` (a resource on the classical sum, read port by port on the
+core's sum); `N := (CIface.unsum N.res).toConv`. Pad: KEY 9.5k → 6.6k, AUT and SEC 18.0k → 12.7k,
+total 145k → 133.5k. ac-classical needed no new lemma: `res_step` applies through `unsum`, which
+reduces port by port.
 - `ACLang/Target/Eff/Defs.lean`: `CIface.Handler.sys init h : Converter ∅ (H.iface ⊕ᵢ E.iface)`, a
   resource on the core's sum directly, its step defined by cases on the port
   (`.inl i => (h.answer (.inl i)).close`, `.inr j => …`): the faces agree per constructor by `rfl`,

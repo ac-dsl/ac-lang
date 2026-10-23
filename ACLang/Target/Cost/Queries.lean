@@ -225,10 +225,16 @@ theorem asks_readVals {P : Interface C} {B : C} {n : ℕ} :
   | [], _, h => h ⟨⟩
   | _ :: Ts, _, h => fun x => (Prog.asks_precomp _ _ _).2 (asks_readVals Ts fun vs => h (x, vs))
 
+/-- **A handler's code asks at most `k` questions**, at every port, question and state. A predicate,
+not a `∀`, so that a certificate of it is found as one fact (`#strength`). -/
+def CIface.Handler.AsksPer {I O : CIface C} {Ts : List (RegTy C)} (h : CIface.Handler I O Ts)
+    (k : ℕ) : Prop :=
+  ∀ j q v, (h j q v).Asks k
+
 /-- **A classical converter asks what its code asks**, answering each port. -/
 theorem CIface.Handler.conv_asksPer {I O : CIface C} {Ts : List (RegTy C)} {k : ℕ}
     (init : Eff (CIface.empty (C := C)) (Vals Ts)) (h : CIface.Handler I O Ts)
-    (hh : ∀ j q v, (h j q v).Asks k) : (h.conv init).AsksPer k := fun j =>
+    (hh : h.AsksPer k) : (h.conv init).AsksPer k := fun j =>
   asks_readVals _ fun x => by
     simpa using Eff.asks_toProg (m := 0) (h j x.1 x.2) (hh j x.1 x.2) fun _ => Prog.asks_ret _ 0
 

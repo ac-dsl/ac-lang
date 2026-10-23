@@ -72,12 +72,12 @@ def DeclCtx.emitFaces (d : DeclCtx) (K : Name) (honest : Array Face) : CommandEl
     $sum $H $E))
   return (H, E, ← d.app `O)
 
-/-- The resource's system `N`: `N.res`, its faces side by side as the core's sum. -/
+/-- The resource's system `N`: `N.res`, read on the core's sum of its faces, port by port. -/
 def DeclCtx.emitSystem (d : DeclCtx) (K : Name) (H E : Term) (stx : Syntax) : CommandElabM Unit := do
   emit (← `(command|
     noncomputable def $(mkIdent d.N) $(d.binders)* :
         AC.Converter (AC.Interface.empty (C := $(d.M))) (($H).iface ⊕ᵢ ($E).iface) :=
-      ($(← d.app `res)).toConv.comp (AC.Converter.relay ($(mkIdent (K ++ `sumRelabel)) $H $E))))
+      ($(mkIdent (K ++ `unsum)) $(← d.app `res)).toConv))
   modifyEnv (resourceExt.addEntry · (d.ns ++ d.N, stx))
   modifyEnv (resBindersExt.addEntry · (d.ns ++ d.N, d.binders.map (·.raw)))
 

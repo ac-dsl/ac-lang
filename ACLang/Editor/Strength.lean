@@ -85,32 +85,45 @@ register_option acspec.certify : Bool := {
   descr := "certify what each generated classical converter asks, for the queries cost model"
 }
 
-/-- **Certify what a classical converter asks**: `N.asks : N.AsksPer k`, `k` read off its handler,
-proved by its code, and tagged `@[overhead]`. Nothing is declared if the proof does not go through. -/
+/-- **Certify what a classical converter asks**: `N.askCode : h.AsksPer k` for its handler's code,
+and `N.asks : N.AsksPer k` from it, `k` read off the handler, both tagged
+`@[overhead]`. The first is what a model's cost model reads a generated converter by (ac-classical's
+VCVio presentations); the second is the queries model's. Nothing is declared if the proof does not
+go through. -/
 def certifyAsks (N : Name) : TermElabM Unit := do
   unless acspec.certify.get (← getOptions) do return
   let ci ← getConstInfo N
   let some v := ci.value? | return
-  let ok ← forallTelescope ci.type fun xs _ => lambdaTelescope v fun _ body => do
+  let ok ← forallTelescope ci.type fun xs _ => do
+    let body := (v.beta xs).headBeta
     unless body.isAppOf ``ACLang.CIface.Handler.conv do return none
-    let some H := body.appArg!.getAppFn.constName? | return none
+    let h := body.appArg!
+    let some H := h.getAppFn.constName? | return none
     let some hv := (← getConstInfo H).value? | return none
     let some k ← queriesIn hv | return none
-    let lhs := mkAppN (← mkConstWithLevelParams N) xs
-    let goal ← mkAppM ``AC.Converter.AsksPer #[lhs, mkNatLit k]
-    let mv ← mkFreshExprMVar goal
-    let tacs : Array (TSyntax `tactic) := #[← `(tactic| unfold $(mkIdent N):ident),
-      ← `(tactic| refine ACLang.CIface.Handler.conv_asksPer _ _ ?_), ← `(tactic| intro j q v),
+    -- the code: `h.AsksPer k`
+    let codeGoal ← mkAppM ``ACLang.CIface.Handler.AsksPer #[h, mkNatLit k]
+    let mv ← mkFreshExprMVar codeGoal
+    let tacs : Array (TSyntax `tactic) := #[← `(tactic| unfold ACLang.CIface.Handler.AsksPer),
+      ← `(tactic| intro j q v),
       ← `(tactic| unfold $(mkIdent H):ident), ← `(tactic| first | (split <;> simp) | simp | cases j)]
     try
       let gs ← Term.withoutErrToSorry <| Tactic.run mv.mvarId! (tacs.forM Tactic.evalTactic)
       unless gs.isEmpty do return none
     catch _ => return none
-    let val ← instantiateMVars mv
-    if val.hasMVar || val.hasSyntheticSorry then return none
-    return some (← mkForallFVars xs goal, ← mkLambdaFVars xs val)
-  let some (type, value) := ok | return
+    let code ← instantiateMVars mv
+    if code.hasMVar || code.hasSyntheticSorry then return none
+    -- the converter: `N.AsksPer k`, by `conv_asksPer`
+    let lhs := mkAppN (← mkConstWithLevelParams N) xs
+    let goal ← mkAppM ``AC.Converter.AsksPer #[lhs, mkNatLit k]
+    let val ← mkAppM ``ACLang.CIface.Handler.conv_asksPer #[body.appFn!.appArg!, h, code]
+    return some (← mkForallFVars xs codeGoal, ← mkLambdaFVars xs code,
+      ← mkForallFVars xs goal, ← mkLambdaFVars xs val)
+  let some (ctype, cvalue, type, value) := ok | return
+  addDecl (.thmDecl
+    { name := N ++ `askCode, levelParams := ci.levelParams, type := ctype, value := cvalue })
   addDecl (.thmDecl { name := N ++ `asks, levelParams := ci.levelParams, type, value })
+  modifyEnv (overheadExt.addEntry · (N ++ `askCode, ()))
   modifyEnv (overheadExt.addEntry · (N ++ `asks, ()))
 
 /-! ## The one notion of security -/
@@ -192,12 +205,14 @@ partial def findFact (goal : Expr) (depth : Nat := 16) : MetaM (Option (Expr × 
         | none => left := left.push h
       return some (p, left)
     if r?.isSome then return r?
-  -- through the converter's definition, unless it is classical code: that is what certificates are for
+  -- through the converter's definition; for what it asks, not into classical code: that is what
+  -- certificates are for. A model's facts about classical code (ac-classical's) do apply there.
   let args := goal.getAppArgs
   if args.size < 2 then return none
   let α := args[args.size - 2]!
   let some α' ← withTransparency .all (unfoldDefinition? α) | return none
-  if α'.getAppFn.isConstOf ``ACLang.CIface.Handler.conv then return none
+  if α'.getAppFn.isConstOf ``ACLang.CIface.Handler.conv && goal.isAppOf ``AC.Converter.AsksPer then
+    return none
   let some (q, more) ← findFact (mkAppN goal.getAppFn (args.set! (args.size - 2) α')) (depth - 1)
     | return none
   -- a proof about the definition's body is one about the definition, sealed or not

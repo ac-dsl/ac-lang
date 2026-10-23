@@ -85,6 +85,17 @@ ports reduce where a proof computes with it. -/
   hIn i := by cases i <;> rfl
   hOut i := by cases i <;> rfl
 
+/-- **A resource on the classical sum, on the core's sum**: the same steps, port by port. On each
+port the two sums agree by `rfl`, so no relay stands between them: a generated resource is this,
+and its steps are its handler's. -/
+@[reducible] def CIface.unsum {I J : CIface C} (R : Resource (I.sum J).iface) :
+    Resource (I.iface ⊕ᵢ J.iface) where
+  State := R.State
+  init := R.init
+  step
+    | .inl i => R.step (.inl i)
+    | .inr j => R.step (.inr j)
+
 /-- **Classical code** asking questions of `I`: the free monad on uniform draws and questions. -/
 inductive Eff (I : CIface C) (α : Type) : Type 1
   /-- Finish with `a`. -/
