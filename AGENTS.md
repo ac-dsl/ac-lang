@@ -31,51 +31,54 @@ the language its meaning. The priorities are security, then performance, then ev
 
 ## Pending in ac-lang
 
-**From ac-otp: proving a claim** (2026-10-22; `../ac-otp/AGENTS.md`, findings L1–L4, K3). The
-pad's spec is 90 lines against 230 by hand and elaborated as written, but no claim of the language
-has ever been proved, and the first proof on generated systems (one simulation of the pad, in
-`../ac-otp/ACOtp/Lang.lean`) cost 114k heartbeats against 7.3k for the same step by hand. A language
-whose claims cannot be proved as cheaply as the hand-written ones is not doing its job, so these
-tasks come before new features. *Their order against `plans/security-is-core.md` is the user's to
-decide.*
+**From ac-otp: proving a claim** (2026-10-22; `../ac-otp/AGENTS.md`, findings L1–L4, K3). Tasks
+1–5 landed 2026-10-23 (Claude; ac-lang `2340d93`, `727ce4f`; ac-classical `623e955`; ac-otp, see
+its `AGENTS.md`).
 
-- [ ] **1. Prove the pad's claim end to end** (L3): `otp_secure.statement` in ac-otp, from the
-  generated systems. Blocked on ac-classical's converter reading (`../ac-classical/AGENTS.md`, K3;
-  prototyped in ac-otp). Tasks 2–5 are what made the first simulation expensive; do them first or
-  alongside.
-  - *Done when:* `otp_secure.statement` is proved in `../ac-otp/ACOtp/Lang.lean` with the standard
-    axioms, and its cost is within a small factor of the hand proof (`../ac-otp/ACOtp/Secure.lean`,
-    ~27k heartbeats for its three simulations), recorded both ways.
-- [ ] **2. Make `CIface.Handler.res` reducible** (L4), as `Handler.conv` is. As a plain `def`, a
-  generated resource's `State` is opaque at `simp`'s transparency, so morphisms typed through it
-  silently fail to match; Lean refuses `attribute [local reducible]` on it from outside, and ac-otp
-  goes through a reducible copy (`resR`).
-  - *Done when:* ac-otp drops `resR`, `./build.sh test` and `../ac-core/scripts/stack.sh` are green,
-    timings before and after recorded.
-- [ ] **3. Relays whose ports reduce** (L4). Generated relays use `CIface.sumRelabel` (`f := id`, a
-  plain `def`) and the protocol's regrouping relabellings, written as structure literals. Their port
-  maps do not reduce for `simp`; rewriting them with a `simp` lemma changes the types but not the
-  `hIn`/`hOut` proofs, leaving ill-typed terms (`dsimp` is needed), and their `eqToHom`s are between
-  objects equal but not syntactically (ac-otp's `eqToHom_det`).
-  - *Do:* make the relabellings reducible with port equations that hold by `rfl` at reducible
-    transparency, or build them from ac-core's named relabellings once ac-core's task 2 gives those
-    port equations.
-  - *Done when:* ac-otp's `sumRelabel_f`, `dsimp` passes and `eqToHom_det` are not needed.
-- [ ] **4. Unsealing, in one line** (L4). One simulation needed seven generated names unsealed,
-  found by trial and error. Sealing stays (proof time); add a way to unseal everything one command
-  generated (e.g. `unseal_spec otp_secure`), and list the generated names on the panel.
-  - *Done when:* ac-otp's `unseal` lines are one per declaration used.
-- [ ] **5. Small frictions** (L2, L4).
-  - `blocking` does not read off its resource's instances, as other commands do: `KEY K` draws
-    uniformly, and `blocking quiet (K : Type) for E of KEY K := skip` fails on `Fintype K`. A resource
-    with no adversarial face could get its `skip` blocker without a declaration.
-  - With `ACLang` imported, instance search for `IsEmpty CIface.empty.iface.Port`, even for
-    `IsEmpty PEmpty`, times out; find the looping instance.
-  - With ac-classical: `simp` lemmas about `PMF` miss on values typed by register carriers
-    (`(reg KlPMF Bool).carrier`) and need `erw`. Check whether the register instance chain from
-    `CanHold` is the cause.
-  - *Done when:* ac-otp's `quiet` needs no hand-written instances, its hand-written `IsEmpty`
-    instance and its `erw`s are gone.
+- [x] **1. The pad's claim, proved end to end**: `otp_secure_holds : otp_secure.statement G` in
+  `../ac-otp/ACOtp/Lang.lean`, from the generated systems, standard axioms only. *The method* (it is
+  what makes generated proofs tractable): each generated component is shown `≈` a flat one on the
+  same faces, written as hand components are (`KEY_equiv`, `enc_equiv`, …), each simulation
+  computing *one* component's steps; the worlds, rewritten by congruence of `≈` (`Converter.q_eq_q`),
+  are then related as in the hand proof. Computing a whole generated world's step with `simp` fails
+  (see the findings below). *Cost*, `#count_heartbeats`: components KEY 9.5k, AUT 18.0k, SEC 18.0k,
+  enc 4.8k, dec 5.0k, simulator 14.1k; coupling 30.3k (hand 22.7k), bookkeeping 27.3k, congruences
+  1.5k, simulator against blocking 16.7k (hand 2.7k): **~145k in all, against ~30k by hand, ~5×**.
+  The file elaborates in ~11 s.
+- [x] **2. `CIface.Handler.res` is reducible**, as `Handler.conv` is; ac-otp's `resR` is gone.
+- [x] **3. Relays whose ports reduce**: `CIface.sumRelabel(')` are reducible; ac-otp's
+  `sumRelabel_f`, `dsimp` passes and `eqToHom_det` are gone. Literal relabellings (the protocol's
+  regroupings) reduce with `Relabel.mk_f'` (`(Relabel.mk f _ _).f = f`, ac-otp `Lang.lean`).
+- [x] **4. `unseal_spec N … in`** unseals all that the declarations `N …` generated; panels list
+  it under "sealed". ac-otp's `unseal` lines are one per declaration.
+- [x] **5. Frictions.** `blocking` takes its resource's instances; a resource with no adversarial
+  face gets `N.skip`, generated (ac-otp's `quiet` is gone). The `IsEmpty` timeout was ac-lang's own
+  instances on `CIface.empty`/`QIface.empty`, keyed at `IsEmpty PEmpty` with the model left for
+  instance search to guess; removed (Mathlib's is found). No `erw` was needed in the new proof; the
+  register-carrier misses were not investigated further (likely the type-index issue below).
+
+**Findings while proving it** (2026-10-23), for whoever makes generated proofs cheaper:
+- *`simp` cannot compute a composite generated world's step.* With `proj := false` (as `ac_unfold`
+  needs, so that answers stay folded for `eval_subst`/`run_subst`), lemmas about projections of
+  reducible structures (`parR_answer_inl`, `res_step`, …) are keyed in the discrimination tree by
+  their reduced form and miss; with `proj := true`, `simp`'s `dsimp` pass reduces the answers to
+  lambdas first and `run_subst` no longer applies. `rw` works where `simp` does not, but not under
+  binders. Deep composites also hit `maxRecDepth`, which `first`/`repeat` report as "no progress".
+- *Lemmas with a type index that is a projection miss generated code*: `runE_query` (result type
+  `I.A i`) does not match `show Eff _ G from Eff.query …`; ac-classical's `runE_ask` (result type
+  free) does.
+- `rintro ⟨⟩` does not split a generated port (`SEC.A.Tag`); `cases` does. `case inr` also matches
+  `inl.inr`.
+- With `open AcSpec`, the language's `for` statement hijacks Lean's `for` in `run_tac`/meta code.
+
+**Pending, from the above** (not started):
+- **Generic flat readings.** The six component proofs are mechanical, and the resource ones are
+  the most expensive (AUT, SEC 18k each). A lemma proved once — a classical resource system
+  `N.res.toConv.comp (relay (sumRelabel H E))` is `≈` the flat resource whose steps are its
+  handler's kernels — would remove them; for converters, a generated flat (`Prog`) reading with
+  its `≈` would remove the rest. Either belongs in ac-classical/ac-helpers; measure against ~145k.
+- **Blocking and the simulator** cost 16.7k against 2.7k by hand: the blockers are generated
+  classical converters (`zeta`, `deliverA`, `KEY.skip`) computed against an arbitrary resource.
 
 - **`plans/security-is-core.md`**: landed except subtask 7 (R2, steps proved only against a cost
   model's classes), deferred until an example needs it, with a syntax question for the user.
@@ -119,7 +122,7 @@ A model package (ac-classical, ac-quantum, …) must provide:
 - **ac-classical:** VCVio as a dependency, the denotation bridge, its cost models:
   `plans/vcvio-cost.md`.
 - **ac-otp:** the example driving the stack; its findings land in the `AGENTS.md` they concern.
-  Phase 5 (the pad's claim in the language): one simulation proved, at 15 times the hand cost (above).
+  Phase 5 (the pad's claim in the language): proved, 2026-10-23, at ~5 times the hand cost (above).
 - **ac-quantum:** the repo does not exist yet.
 - **Packaging:** the `path = "../…"` requires and `packagesDir` lines in the dependents' lakefiles
   become git requires once ac-lang is published. ac-lang keeps a KlPMF test fixture, because
