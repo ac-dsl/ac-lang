@@ -29,97 +29,67 @@ the language its meaning. The priorities are security, then performance, then ev
 - **No VS Code extension.** The infoview (panels, folds) and Lean's own navigation are the editor.
 - Reports (`#budget`, `#leakage`, `#strength`) are outputs, never checks: they never reject a file.
 
+## State
+
+Landed plans (details in `plans/` and git): `security-is-core.md` (2026-10-23; all but R2, below),
+`vcvio-cost.md` (2026-10-24; the classical cost model is ac-classical's `vcvQueries`, end to end in
+`../ac-schnorr`), `fast-proofs.md` (2026-10-24).
+
+**How a claim is proved** (fast-proofs). `by_coupling κ up to ν [N, …] with x …` (ac-classical) proves a
+perfectly secure `c.statement` from the declarations it names: each world is fused into one classical
+resource (`fuse_q`, ac-helpers; lemmas proved once, no world's step computed), a coupling relates the
+two, its equations are computed port by port, availability comes from `couple_map`; what is left is
+the claim's own mathematics. No unsealing; statements are untouched, so pipelines reuse a proof
+verbatim. The pad (`../ac-otp/ACOtp/Lang.lean`): **45.4k heartbeats** (hand proof ~42k; the old
+flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
+
+**Lessons for anyone writing proof tooling** (measured on the pad):
+- Build `simp` lists in tactics from full names (`mkIdent ``n`): a list quoted in a macro cost the pad
+  13k heartbeats more.
+- `rw` keyed on a common head (a whisker) unifies with every instance in the term: aim it
+  (`conv => arg …`).
+- `simp` cannot compute a composite generated world's step (`proj := false` lemmas miss in the
+  discrimination tree; `proj := true` breaks `run_subst`; deep terms hit `maxRecDepth`, reported by
+  `first`/`repeat` as "no progress"): fuse instead.
+- Lemmas whose result type is a projection (`runE_query`) miss generated code; state them with the
+  type free (`runE_ask`). Generated ports split with `split_port j`, not `rintro ⟨⟩`; `case inr`
+  also matches `inl.inr`.
+
 ## Pending in ac-lang
 
-**From ac-otp: proving a claim** (2026-10-22; `../ac-otp/AGENTS.md`, findings L1–L4, K3). Tasks
-1–5 landed 2026-10-23 (Claude; ac-lang `2340d93`, `727ce4f`; ac-classical `623e955`; ac-otp, see
-its `AGENTS.md`).
-
-- [x] **1. The pad's claim, proved end to end**: `otp_secure_holds : otp_secure.statement G` in
-  `../ac-otp/ACOtp/Lang.lean`, from the generated systems, standard axioms only. *The method* (it is
-  what makes generated proofs tractable): each generated component is shown `≈` a flat one on the
-  same faces, written as hand components are (`KEY_equiv`, `enc_equiv`, …), each simulation
-  computing *one* component's steps; the worlds, rewritten by congruence of `≈` (`Converter.q_eq_q`),
-  are then related as in the hand proof. Computing a whole generated world's step with `simp` fails
-  (see the findings below). *Cost*, `#count_heartbeats`: components KEY 9.5k, AUT 18.0k, SEC 18.0k,
-  enc 4.8k, dec 5.0k, simulator 14.1k; coupling 30.3k (hand 22.7k), bookkeeping 27.3k, congruences
-  1.5k, simulator against blocking 16.7k (hand 2.7k): **~145k in all, against ~30k by hand, ~5×**.
-  The file elaborates in ~11 s.
-- [x] **2. `CIface.Handler.res` is reducible**, as `Handler.conv` is; ac-otp's `resR` is gone.
-- [x] **3. Relays whose ports reduce**: `CIface.sumRelabel(')` are reducible; ac-otp's
-  `sumRelabel_f`, `dsimp` passes and `eqToHom_det` are gone. Literal relabellings (the protocol's
-  regroupings) reduce with `Relabel.mk_f'` (`(Relabel.mk f _ _).f = f`, ac-otp `Lang.lean`).
-- [x] **4. `unseal_spec N … in`** unseals all that the declarations `N …` generated; panels list
-  it under "sealed". ac-otp's `unseal` lines are one per declaration.
-- [x] **5. Frictions.** `blocking` takes its resource's instances; a resource with no adversarial
-  face gets `N.skip`, generated (ac-otp's `quiet` is gone). The `IsEmpty` timeout was ac-lang's own
-  instances on `CIface.empty`/`QIface.empty`, keyed at `IsEmpty PEmpty` with the model left for
-  instance search to guess; removed (Mathlib's is found). No `erw` was needed in the new proof; the
-  register-carrier misses were not investigated further (likely the type-index issue below).
-
-**Findings while proving it** (2026-10-23), for whoever makes generated proofs cheaper:
-- *`simp` cannot compute a composite generated world's step.* With `proj := false` (as `ac_unfold`
-  needs, so that answers stay folded for `eval_subst`/`run_subst`), lemmas about projections of
-  reducible structures (`parR_answer_inl`, `res_step`, …) are keyed in the discrimination tree by
-  their reduced form and miss; with `proj := true`, `simp`'s `dsimp` pass reduces the answers to
-  lambdas first and `run_subst` no longer applies. `rw` works where `simp` does not, but not under
-  binders. Deep composites also hit `maxRecDepth`, which `first`/`repeat` report as "no progress".
-- *Lemmas with a type index that is a projection miss generated code*: `runE_query` (result type
-  `I.A i`) does not match `show Eff _ G from Eff.query …`; ac-classical's `runE_ask` (result type
-  free) does.
-- `rintro ⟨⟩` does not split a generated port (`SEC.A.Tag`); `cases` does, and `split_port j`
-  (ac-helpers) splits it to its tags. `case inr` also matches `inl.inr`.
-- With `open AcSpec`, Lean's `for` in `run_tac`/meta code broke: the culprit was membership, not the
-  `for` statement (fixed, below).
-
-**Since then: `plans/fast-proofs.md`** (landed 2026-10-24, Claude). The flat copies are gone: the
-pad's claim is `by_coupling` (ac-classical) and its three equations, **45.4k heartbeats** (hand ~42k,
-was 133.5k; the plan's ≤ 30k target missed), standard axioms, no unsealing; a pipeline reuses it
-verbatim. Worlds are fused by `fuse_q` (ac-helpers), couplings are ac-classical's. Findings:
-- *Lemma names quoted in a tactic macro cost.* ac-classical's `fused_simp`, its list quoted in the
-  macro, cost the pad 13k heartbeats more than the same list written in place; built from full names
-  (`mkIdent ``n`) it costs the same. `fuse_q`, `couple` and `ac_unfold` now build theirs so (2% on the
-  hand proofs). Do the same in any new tactic.
-- *`rw` keyed on a common head tries every instance*: rewriting one whiskered piece of a fused line
-  unified the pattern with every other whisker (cost growing with the line); aim rewrites at their
-  piece (`conv => arg …`), and tidy only the part a step changed.
-- *Membership was a bare term parser*, so under `open AcSpec` Lean's `for x in xs` read `x in xs` as
-  one (the meta-code trap above). Fixed: membership is read as a condition (`when`, `and`, `or`) or
-  parenthesised; specifications are unchanged.
-
-**Pending, from fast-proofs:**
-- **Cheaper fused code.** The rest of the pad's cost is defeq checks on the fused handler's ports and
-  state types (`Sum.casesOn`, `List.rec` on `Vals (T₂ ++ T₁)`, `Relabel.f`): normalise each
-  relabelling to a flat function when fusing; compute each world's ports once for both equation sets.
+**Proofs** (fast-proofs follow-ups; nothing beyond the pad is measured yet):
+- **Scaling.** The coupling's equations multiply by the state cases the code inspects, and the rest
+  of the cost is defeq checks through the fused handler's composite relabellings (`Sum.casesOn`,
+  `List.rec` on `Vals (T₂ ++ T₁)`, `Relabel.f`): normalise relabellings to flat functions when fusing,
+  compute each world's ports once for both equation sets; benchmark a larger world.
+- **Coverage.** Fusion handles classical components (stacks, `par`, `pair`, relays, simulators against
+  blockers). Untested or unsupported: quantum components, hand-written converters in a world,
+  adaptive claims, `s ^ n`. `by_coupling` is for error-`0` claims in the classical model with a
+  stateless ideal blocker; computational claims need game hops (ac-schnorr's `sig_scheme_secure`,
+  `authenticate_secure` are the next tests, `../ac-schnorr/AGENTS.md`).
 - **Lazy certificates and folds** (`N.asks` at first use): deferred, compile time only; ac-classical
   uses `N.askCode`.
-- **ac-schnorr's claims** (`sig_scheme_secure`, `authenticate_secure`) are left to `by_coupling`
-  (`../ac-schnorr/AGENTS.md`): the next tests beyond the pad.
 
-- **`plans/security-is-core.md`**: landed except subtask 7 (R2, steps proved only against a cost
-  model's classes), deferred until an example needs it, with a syntax question for the user.
-- **`plans/vcvio-cost.md`**: the classical cost model from VCVio (mostly in ac-classical).
-- **Per-port query budgets.** `queries` counts one total; bounds such as `q_H`, `q_S` need a budget per
-  port (`Budget := Port → ℕ` or similar) and per-port `AsksPer` certificates.
-- **Certificates not generated** for converters with `for` loops, for scheme algorithms that ask
-  questions, and for quantum converters: their cost shows as *owed*.
-- **`par` overhead** is `max k 1`-style and coarse; tighten if a real bound needs it.
-- **`scheme` cost syntax** (`alg : … costs t`), once a time model exists (see below).
-- Bits are a Float display; an exact form (a `Real.logb` lemma per bound) only if someone asks.
+**Security and cost:**
+- **R2** (`plans/security-is-core.md` subtask 7): steps proved only against a cost model's classes;
+  deferred until an example needs it, with a syntax question for the user.
+- **Per-port query budgets**: `queries` counts one total; `q_H`, `q_S` need `Budget := Port → ℕ` (or
+  similar) and per-port `AsksPer` certificates (VCVio has `IsPerIndexQueryBound`).
+- **Certificates not generated** for converters with `for` loops, scheme algorithms that ask, and
+  quantum converters: their cost shows as *owed*.
+- **`par` overhead** is `max k 1`-style and coarse (it costs Schnorr's channel a factor 4).
+- **`scheme` cost syntax** (`alg : … costs t`), once a time model exists. Bits are a Float display.
 
-**From ac-schnorr** (2026-10-24; `../ac-schnorr/AGENTS.md`, findings F1–F9). The channel's bits
-show (`#strength … at`); fixed on the way: `with`-resources on their base's faces (F1), branching
-certificates (F4), parametrized discharges and evaluation (F7). Open:
+**From ac-schnorr** (`../ac-schnorr/AGENTS.md`, open findings):
 - **F2**: where a `scheme` is in use (or a section variable has a parameter's name), a reference
   supplies a parameter named like it twice (`RO (D R : Type)`, `CHANNEL (M : Type)`, `BOX T`).
 - **F3**: `c || c` and `c ^ t` over a *pipeline* claim fail in the generated proof: at `‖` the
   composite blockers do not close by `sysq`; at `^`, `pow_comp` needs the sealed composite blocker
-  (`c.zeta`) unfolded. (ac-schnorr's `duplex`, `fleet`.)
+  (`c.zeta`) unfolded.
 - **F6**: generated pipeline proofs take the setting's unused instances (`unusedSectionVars`).
 - **F8**: a discharge whose instance argument the claim's context cannot supply is accepted with the
-  instance a metavariable; the figure is then silently "not a number". Reject it, or owe it by name.
+  instance a metavariable, the figure silently "not a number". Reject it, or owe it by name.
 - **F9** (cosmetic): `bitsOf` rounds the exponent but floors the bits ("2^-79 (78 bits)").
-- The `par` overhead (above) costs Schnorr's channel a factor 4 in the budget.
 
 ## Requirements on model packages
 
@@ -151,19 +121,14 @@ A model package (ac-classical, ac-quantum, …) must provide:
 
 ## Pending elsewhere
 
-- **ac-classical:** the VCVio cost model `vcvQueries` landed (`plans/vcvio-cost.md`, subtasks
-  1–7); `../ac-schnorr` is its end-to-end use (subtask 8, with Schnorr instead of the computational
-  pad).
-- **ac-otp:** the example driving the stack; its findings land in the `AGENTS.md` they concern.
-  Phase 5 (the pad's claim in the language): proved, 2026-10-23; by fusion and a coupling since
-  2026-10-24, at about the hand proof's cost (above).
-- **ac-quantum:** the repo does not exist yet.
+- **ac-quantum:** the repo does not exist yet. Its classical part will want ac-classical's coupling
+  theorem abstracted over a class of models (`fuse_q` is model-generic already).
 - **Packaging:** the `path = "../…"` requires and `packagesDir` lines in the dependents' lakefiles
   become git requires once ac-lang is published. ac-lang keeps a KlPMF test fixture, because
   ac-classical depends on ac-lang (a cycle otherwise); drop it if that ever changes.
-- **ac-schnorr:** AC_Schnorr ported (2026-10-24): the channel's bits from theorems; the step claims'
-  proofs are pending there.
-- **Old repos** (`AC_DSL`, `AC_BB84`, `AC_Schnorr`) are reference material; BB84 is not ported.
+- **Examples:** `../ac-otp` (the pad, done) and `../ac-schnorr` (its step claims' proofs pending)
+  drive the stack; their findings land in the `AGENTS.md` they concern. Old repos (`AC_DSL`,
+  `AC_BB84`, `AC_Schnorr`) are reference material; BB84 is not ported.
 
 ## Checking work
 
