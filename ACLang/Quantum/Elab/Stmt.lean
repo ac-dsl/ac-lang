@@ -446,6 +446,7 @@ partial def rejoin (env : QEnv) (ref : Syntax) (what : String) (k : QEnv → Com
 partial def genWhenQ (env : QEnv) (s : Syntax) (rest : List Syntax)
     (k? : Option (QEnv → CommandElabM Term)) : CommandElabM Term := do
   let c := s[1]!
+  let ct ← AcSpec.condToTerm c
   let body := bodyStmts s[3]!
   checkClassical env c
   if endsInReply body then
@@ -463,7 +464,7 @@ partial def genWhenQ (env : QEnv) (s : Syntax) (rest : List Syntax)
         | [] => $alt
         | $h:ident :: $t:ident => $more)
     let more ← genQ env rest k?
-    return ← `(if $(env.facts.rw ⟨c⟩) then $alt else $more)
+    return ← `(if $(env.facts.rw ct) then $alt else $more)
   -- a body that does not reply: then the rest, through a join point
   let kn ← fresh
   let (bs, args) ← joinPoint env
@@ -471,7 +472,7 @@ partial def genWhenQ (env : QEnv) (s : Syntax) (rest : List Syntax)
     `($kn $((← joinPoint envB).2)*))
   let more ← genQ { env with facts := [] } rest k?
   `(let $kn:ident := fun $bs* => $more
-    if $(env.facts.rw ⟨c⟩) then $bodyT else $kn $args*)
+    if $(env.facts.rw ct) then $bodyT else $kn $args*)
 
 /-- `for x in xs : …`: a classical loop, threading the classical fields. -/
 partial def genForQ (env : QEnv) (s : Syntax) (rest : List Syntax)

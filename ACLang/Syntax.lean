@@ -58,7 +58,7 @@ scoped syntax (name := body) many1Indent(acStmt) : acBody
 
 scoped syntax (name := sReply) "reply " ident (colGt term:max)? : acStmt
 scoped syntax (name := sLet) "let " term:max " := " term : acStmt
-scoped syntax (name := sWhen) "when " term " : " acBody : acStmt
+scoped syntax (name := sWhen) "when " (atomic(acMem) <|> term) " : " acBody : acStmt
 scoped syntax (name := sFor) "for " ident " in " term " : " acBody : acStmt
 scoped syntax (name := sSample) term:max unicode(" ←$ ", " <-$ ") term : acStmt
 scoped syntax (name := sBind) term:max unicode(" ← ", " <- ") term (" using " ident)? : acStmt

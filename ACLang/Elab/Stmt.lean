@@ -138,6 +138,7 @@ partial def genUsing (ctx : Ctx) (facts : Facts) (lhs : Syntax) (e : Term) (t : 
 partial def genWhen (ctx : Ctx) (facts : Facts) (s : Syntax) (rest : List Syntax) :
     CommandElabM (Array (TSyntax `doElem)) := do
   let c := s[1]!
+  let ct ← AcSpec.condToTerm c
   let body := bodyStmts s[3]!
   if endsInReply body then
     let alt ← mkSeq (← genStmts ctx facts body.toList)
@@ -153,7 +154,7 @@ partial def genWhen (ctx : Ctx) (facts : Facts) (s : Syntax) (rest : List Syntax
       return #[← `(doElem| match $(facts.rw ⟨c[0]!⟩):term with
                   | [] => $alt
                   | $h:ident :: $t:ident => $more)]
-    return #[← `(doElem| if $(facts.rw ⟨c⟩) then $alt)] ++ (← genStmts ctx facts rest)
+    return #[← `(doElem| if $(facts.rw ct) then $alt)] ++ (← genStmts ctx facts rest)
   -- the lazy-sampling idioms
   if let #[smp] := body then
     if smp.isOfKind ``AcSpec.sSample then
@@ -177,7 +178,7 @@ partial def genWhen (ctx : Ctx) (facts : Facts) (s : Syntax) (rest : List Syntax
                  ← `(doElem| $m:ident := AcSpec.Map.insert $m $k $v)] ++
           (← genStmts ctx ((.get m lhs[2]!, v) :: facts.forget m.getId) rest)
   let es ← genStmts ctx facts body.toList
-  return #[← `(doElem| if $(facts.rw ⟨c⟩) then $(← mkSeq es))] ++ (← genStmts ctx facts rest)
+  return #[← `(doElem| if $(facts.rw ct) then $(← mkSeq es))] ++ (← genStmts ctx facts rest)
 
 end
 

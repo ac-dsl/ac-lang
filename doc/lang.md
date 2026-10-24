@@ -274,7 +274,7 @@ Expressions are Lean terms, with a few words added so that they read as prose:
 | words | mean |
 |---|---|
 | `xs push x`, `xs length`, `xs at i`, `xs index x`, `xs drop k` | list operations (`at` is `none` past the end) |
-| `k in m`, `k not in m` | membership, in a list or a table |
+| `k in m`, `k not in m` | membership, in a list or a table: a condition (of `when`, `and`, `or`), else `(k in m)` |
 | `x is none`, `is some`, `is empty`, `is nonempty` | conditions on options and lists |
 | `a and b`, `a or b`, `not a` | conditions combined, `Bool` or decidable `Prop` alike |
 | `x value`, `xs head`, `xs tail` | the payload a guard has established (**S9**) |

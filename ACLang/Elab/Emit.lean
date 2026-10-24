@@ -116,8 +116,8 @@ def instBinders (M : Term) (params : Array Syntax) (held : Array Term) (body : S
       a[0]!.getId == `Map && (a[1]!.getArgs[0]?.any (·.getId == x))
     let listed := (collectKind ``app body).any fun a =>
       a[0]!.getId == `List && (a[1]!.getArgs[0]?.any (·.getId == x))
-    let tested := !(collectKind ``AcSpec.inStx body).isEmpty ||
-      !(collectKind ``AcSpec.notInStx body).isEmpty
+    let tested := [``AcSpec.inStx, ``AcSpec.notInStx, ``AcSpec.inParenStx, ``AcSpec.notInParenStx].any
+      fun k => !(collectKind k body).isEmpty
     if (keyed || (tested && listed)) && !given (← `(DecidableEq $id)) then
       out := out.push (← `(bracketedBinderF| [DecidableEq $id]))
     if (collectKind ``AcSpec.uniformStx body).any (·[1]!.getId == x) then

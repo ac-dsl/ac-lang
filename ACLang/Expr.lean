@@ -6,7 +6,7 @@ A specification's expressions are Lean terms, with a few words added so that the
 | words | mean |
 |---|---|
 | `xs push x`, `xs length`, `xs at i`, `xs index x`, `xs drop k` | list operations (`at` is `none` past the end) |
-| `k in m`, `k not in m` | membership, in a list or a table |
+| `k in m`, `k not in m` | membership, in a list or a table: a condition (of `when`, `and`, `or`), else `(k in m)` |
 | `x is none`, `is some`, `is empty`, `is nonempty` | conditions on options and lists |
 | `a and b`, `a or b`, `not a` | conditions combined, `Bool` or decidable `Prop` alike |
 | `x value`, `xs head`, `xs tail` | the payload a guard has established (**S9**) |
@@ -75,11 +75,25 @@ macro_rules | `($xs drop $k) => `(List.drop $k $xs)
 
 /-! ## Conditions -/
 
-scoped syntax:50 (name := inStx) term:51 " in " term:51 : term
-macro_rules | `($k in $m) => `(AcSpec.Contains.contains $k $m)
+/-- A membership, `k in m` or `k not in m`: a condition, where conditions are read — a `when`, an
+operand of `and` and `or` — or a parenthesised term, `(m in signed)`. Never a bare term: a bare
+`k in m` would read Lean's own `for x in xs` as one, wherever `AcSpec` is open. -/
+declare_syntax_cat acMem
 
-scoped syntax:50 (name := notInStx) term:51 " not" " in " term:51 : term
-macro_rules | `($k not in $m) => `(!(AcSpec.Contains.contains $k $m))
+scoped syntax:50 (name := inStx) term:max " in " term:51 : acMem
+scoped syntax:50 (name := notInStx) term:max " not" " in " term:51 : acMem
+
+scoped syntax (name := inParenStx) "(" term:max " in " term:51 ")" : term
+macro_rules | `(($k in $m)) => `(AcSpec.Contains.contains $k $m)
+
+scoped syntax (name := notInParenStx) "(" term:max " not" " in " term:51 ")" : term
+macro_rules | `(($k not in $m)) => `(!(AcSpec.Contains.contains $k $m))
+
+/-- A condition, as the term it means: a membership is `Contains.contains`. -/
+def condToTerm {m : Type → Type} [Monad m] [MonadQuotation m] (c : Syntax) : m (TSyntax `term) := do
+  if c.isOfKind ``inStx then `(AcSpec.Contains.contains $(⟨c[0]!⟩) $(⟨c[2]!⟩))
+  else if c.isOfKind ``notInStx then `(!(AcSpec.Contains.contains $(⟨c[0]!⟩) $(⟨c[3]!⟩)))
+  else return ⟨c⟩
 
 scoped syntax:50 (name := isNoneStx) term:51 " is" &" none" : term
 macro_rules | `($x is none) => `(Option.isNone $x)
@@ -97,10 +111,12 @@ scoped elab "acBool% " t:term : term => do
   if ty.isConstOf ``Bool then return e
   Elab.Term.elabTerm (← `(decide $t)) (some (mkConst ``Bool))
 
-scoped syntax:35 term:36 " and " term:35 : term
-macro_rules | `($a and $b) => `(acBool% $a && acBool% $b)
-scoped syntax:30 term:31 " or " term:30 : term
-macro_rules | `($a or $b) => `(acBool% $a || acBool% $b)
+scoped syntax:35 (name := andStx) term:36 " and " (atomic(acMem) <|> term:35) : term
+scoped syntax:30 (name := orStx) term:31 " or " (atomic(acMem) <|> term:30) : term
+@[macro andStx] def expandAnd : Macro := fun stx => do
+  `(acBool% $(⟨stx[0]⟩) && acBool% $(← condToTerm stx[2]))
+@[macro orStx] def expandOr : Macro := fun stx => do
+  `(acBool% $(⟨stx[0]⟩) || acBool% $(← condToTerm stx[2]))
 scoped syntax:max (name := notStx) "not " term:max : term
 macro_rules | `(not $a) => `(!(acBool% $a))
 
