@@ -910,16 +910,39 @@ theorem AdvConstructs.takeover (hZ : Prog.DownClosed (· ∈ Zs)) {K : Converter
 
 ## §9 Proving things about a specification
 
+**A claim is proved by a coupling.** `by_coupling κ up to ν [N, …] with x …` (ac-classical) proves a
+perfectly secure claim, `c.statement`, from the declarations `N, …` it is about. It fuses each world
+into one classical resource, applies the coupling theorem, and computes the coupling's equations from
+the handlers' code, port by port. What is left is the claim's own mathematics, stated on the states'
+registers `x …`. Here `κ` is a kernel from the ideal world's state to the real one's, and `ν`, if
+given, a normaliser that makes an ideal state reachable. For the one-time pad (ac-otp `Lang.lean`)
+the coupling is the hand proof's. Three equations are left: a key that unmasks, and twice a uniform
+key that masks. The whole proof costs about the hand proof's heartbeats. A pipeline over the claim
+then takes its proof verbatim: fusion is a technique of proofs, never in a statement.
+
+**Fusion** (`fuse_q`, ac-helpers) takes a world the language built, a stack of classical converters
+on classical resources, and returns it as one classical resource whose handler is the stack's code
+substituted (`Eff.interp`). It works by a chain of lemmas proved once, model-generic (the register
+β-law only, so a quantum model's classical part fuses too); no step of the world is ever computed.
+A converter between classical faces, such as a simulator against blockers, fuses the same way.
+
+**Couplings, and maps, in Lean.** Two classical resources are equivalent when a kernel between their
+states commutes with their preparations and every step: an equation between the `PMF` computations
+their code describes (`res_equiv_of_coupling`, up to a normaliser). Two classical converters are
+equivalent when a map of states carries one's code to the other's (`conv_equiv_of_map`; `couple_map`
+proves it). `couple κ up to ν [N, …]` proves two worlds equal. `split_port j` splits a generated
+port into its tags, which `rintro ⟨⟩` does not.
+
 **Generated definitions are sealed.** Once its command is done, every definition a command
 generated is irreducible: a proof unfolds one only on purpose (`rw [N]`, `unfold N`), never by
 accident down to morphisms, and a failed unification fails fast. What is a type stays as it is —
 faces are reducible and a statement is a `Prop` — and so do a claim's real and ideal worlds, for
-claims compose term for term. To look inside a generated definition, say so, `unseal N in`; to look
+claims compose term for term. The tactics above need no unsealing: they unfold what they compute
+with by its equations. To look inside a generated definition by hand, say so, `unseal N in`; to look
 inside everything a declaration generated, `unseal_spec N in` — its panel lists what that is.
 
-**Classical reasoning happens in Lean.** A classical converter is equivalent to a stack of two when
-a map of states makes running the one and running the stack agree — an equation between Lean code,
-which `simp` often checks case by case:
+**The lemmas beneath** are classical reasoning in Lean. A classical converter is equivalent to a stack
+of two when a map of states makes running the one and running the stack agree:
 
 **A simulation of a classical converter by a stack**: a map `f` from the state of `h` to the
 states of the upper handler `h₂` and the lower `h₁`, under which `h` and `h₂` with `h₁` substituted

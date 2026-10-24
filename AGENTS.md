@@ -67,18 +67,34 @@ its `AGENTS.md`).
 - *Lemmas with a type index that is a projection miss generated code*: `runE_query` (result type
   `I.A i`) does not match `show Eff _ G from Eff.query …`; ac-classical's `runE_ask` (result type
   free) does.
-- `rintro ⟨⟩` does not split a generated port (`SEC.A.Tag`); `cases` does. `case inr` also matches
-  `inl.inr`.
-- With `open AcSpec`, the language's `for` statement hijacks Lean's `for` in `run_tac`/meta code.
+- `rintro ⟨⟩` does not split a generated port (`SEC.A.Tag`); `cases` does, and `split_port j`
+  (ac-helpers) splits it to its tags. `case inr` also matches `inl.inr`.
+- With `open AcSpec`, Lean's `for` in `run_tac`/meta code broke: the culprit was membership, not the
+  `for` statement (fixed, below).
 
-**Pending, from the above** (not started):
-- **Generic flat readings.** The six component proofs are mechanical, and the resource ones are
-  the most expensive (AUT, SEC 18k each). A lemma proved once — a classical resource system
-  `(CIface.unsum N.res).toConv` is `≈` the flat resource whose steps are its
-  handler's kernels — would remove them; for converters, a generated flat (`Prog`) reading with
-  its `≈` would remove the rest. Either belongs in ac-classical/ac-helpers; measure against ~145k.
-- **Blocking and the simulator** cost 16.7k against 2.7k by hand: the blockers are generated
-  classical converters (`zeta`, `deliverA`, `KEY.skip`) computed against an arbitrary resource.
+**Since then: `plans/fast-proofs.md`** (landed 2026-10-24, Claude). The flat copies are gone: the
+pad's claim is `by_coupling` (ac-classical) and its three equations, **45.4k heartbeats** (hand ~42k,
+was 133.5k; the plan's ≤ 30k target missed), standard axioms, no unsealing; a pipeline reuses it
+verbatim. Worlds are fused by `fuse_q` (ac-helpers), couplings are ac-classical's. Findings:
+- *Lemma names quoted in a tactic macro cost.* ac-classical's `fused_simp`, its list quoted in the
+  macro, cost the pad 13k heartbeats more than the same list written in place; built from full names
+  (`mkIdent ``n`) it costs the same. `fuse_q`, `couple` and `ac_unfold` now build theirs so (2% on the
+  hand proofs). Do the same in any new tactic.
+- *`rw` keyed on a common head tries every instance*: rewriting one whiskered piece of a fused line
+  unified the pattern with every other whisker (cost growing with the line); aim rewrites at their
+  piece (`conv => arg …`), and tidy only the part a step changed.
+- *Membership was a bare term parser*, so under `open AcSpec` Lean's `for x in xs` read `x in xs` as
+  one (the meta-code trap above). Fixed: membership is read as a condition (`when`, `and`, `or`) or
+  parenthesised; specifications are unchanged.
+
+**Pending, from fast-proofs:**
+- **Cheaper fused code.** The rest of the pad's cost is defeq checks on the fused handler's ports and
+  state types (`Sum.casesOn`, `List.rec` on `Vals (T₂ ++ T₁)`, `Relabel.f`): normalise each
+  relabelling to a flat function when fusing; compute each world's ports once for both equation sets.
+- **Lazy certificates and folds** (`N.asks` at first use): deferred, compile time only; ac-classical
+  uses `N.askCode`.
+- **ac-schnorr's claims** (`sig_scheme_secure`, `authenticate_secure`) are left to `by_coupling`
+  (`../ac-schnorr/AGENTS.md`): the next tests beyond the pad.
 
 - **`plans/security-is-core.md`**: landed except subtask 7 (R2, steps proved only against a cost
   model's classes), deferred until an example needs it, with a syntax question for the user.
@@ -139,7 +155,8 @@ A model package (ac-classical, ac-quantum, …) must provide:
   1–7); `../ac-schnorr` is its end-to-end use (subtask 8, with Schnorr instead of the computational
   pad).
 - **ac-otp:** the example driving the stack; its findings land in the `AGENTS.md` they concern.
-  Phase 5 (the pad's claim in the language): proved, 2026-10-23, at ~5 times the hand cost (above).
+  Phase 5 (the pad's claim in the language): proved, 2026-10-23; by fusion and a coupling since
+  2026-10-24, at about the hand proof's cost (above).
 - **ac-quantum:** the repo does not exist yet.
 - **Packaging:** the `path = "../…"` requires and `packagesDir` lines in the dependents' lakefiles
   become git requires once ac-lang is published. ac-lang keeps a KlPMF test fixture, because

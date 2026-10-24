@@ -83,7 +83,30 @@ coupling on the fused worlds' states. The original idea:
 - *Done when:* ac-lang tests green (panels/`#generated` outputs updated), stack green, pad updated and
   measured.
 
-## Phase 3 — fusion and couplings (§4), the main payoff
+## Phase 3 — fusion and couplings (§4), the main payoff [x] (2026-10-24), target missed by 1.5×
+
+*Landed:* the pad's claim from the generated systems in one tactic, `by_coupling κG up to νG [SEC,
+otp_secure, KEY, AUT, otp, deliverA, deliverS] with c s r`, then the pad's three equations:
+**45.4k heartbeats** (hand proof ~42k, before 133.5k; target ≤ ~30k missed), standard axioms, no
+unsealing. Where it differs from the plan:
+- *Fusion is in ac-helpers* (`ACHelpers/Fuse/`: `Rename`, `Basic`, `Tactic`), not ac-lang's
+  `Target`: the elaborator does not need it. It is a tactic, `fuse_q [N, …]`, not a generated
+  `fuse c` command; still on demand, and still no search: it reads the world's line off the core's
+  structural lemmas. Pairs needed no lemma of their own (`pair` unfolds to `par`, then whiskers).
+- *The coupling is in ac-classical* (`ACClassical/Coupling.lean`), for `KlPMF`, not ac-helpers over a
+  `ClassicalKernels` class: the obligations are `toPMF` equations, and no second model exists to
+  test the class against. **For ac-quantum:** abstract `res_equiv_of_coupling` over such a class
+  when its classical registers need it; `fuse_q` is model-generic already.
+- *Tactics, not a command*: `couple κ up to ν [N, …]` (two worlds), `couple_map f [N, …]` (two
+  converters, `conv_equiv_of_map`, for availability), `by_coupling` (both, for `c.statement`). The
+  user's theorem states `c.statement`, which `checkSecurity` already guards, so no new declaration
+  form was needed.
+- Where the cost is (`#count_heartbeats`, pad): fusion ~12k (real world 9.6k, was 28.5k before the
+  relay-as-it-stands lemmas and aimed rewrites), the normaliser's equations ~9k, the coupling's ~18k,
+  availability ~4k. What is left is in defeq checks on the fused handler's types and ports
+  (`diagnostics`: `Sum.casesOn` ~10k unfoldings, `List.rec` ~5k from `Vals (T₂ ++ T₁)`, `Relabel.f`
+  ~5k). Next: normalise each relabelling's `f` to a flat function when fusing, and compute each
+  world's ports once for both equation sets.
 Model-generic fusion lemmas, proved once in `ACLang/Target/Simulate/` on top of the existing
 `Simulation.equiv` / `SimulationBeside.equiv` (register β-law only, so quantum-safe):
 1. **stack**: a classical converter on a classical resource `≈` one classical resource whose
@@ -114,7 +137,13 @@ Model-generic fusion lemmas, proved once in `ACLang/Target/Simulate/` on top of 
 - *Done when:* `otp_secure` proved by `coupling`, standard axioms, **≤ ~30k heartbeats**; the manual
   §9 rewritten around it.
 
-## Phase 4 — the rest (§5, §6, §7)
+## Phase 4 — the rest (§5, §6, §7) [x] (2026-10-24), lazy editor work deferred
+
+*Landed:* no unsealing (the tactics unfold generated definitions by `N.eq_def`); `split_port j`
+(ac-helpers, on ac-lang's `splitPort`); the `for` trap fixed — it was membership, `k in m`, a bare
+term parser that read Lean's `for x in xs`; it is now read only as a condition (`when`, `and`, `or`)
+or parenthesised, and specifications are unchanged. *Deferred:* lazy certificates and folds: compile
+time, not proof time (the priority), and ac-classical uses `N.askCode`; measure before changing.
 - **No unsealing needed** (§5): reading/fusion lemmas are the interface; generated definitions stay
   sealed; `unseal_spec` kept for power users, documented as such.
 - **Tooling traps** (§6): `runE_ask`-style lemmas (result type free) for every `Eff` reading; a
@@ -125,7 +154,12 @@ Model-generic fusion lemmas, proved once in `ACLang/Target/Simulate/` on top of 
   needs them, not at declaration; budget/strength folds computed only when a model or discharge
   exists (measure; keep eager if lazy is not measurably faster).
 
-## Phase 5 — composability, docs, records
+## Phase 5 — composability, docs, records [x] (2026-10-24)
+
+*Landed:* ac-otp `Lang.lean`: key truncation (`trunc_holds`, `by_coupling` and one `simp`, 11.7k)
+then the pad; `pipe_secure_holds := pipe_secure.proof G (trunc_holds G) (otp_secure_holds G)`, the
+pad's proof verbatim, standard axioms. Manual §9 rewritten (fusion, couplings, the tactics);
+`AGENTS.md` records in ac-lang, ac-helpers, ac-classical, ac-otp.
 - ac-otp: a pipeline claim with the pad as a step (key truncation `;` pad, as `Compose.lean` does by
   hand), whose `c.proof` takes `otp_secure_holds` verbatim — the test that reuse is verbatim.
 - Manual: §4 (resources), §9 (proving: fusion, coupling), §11 untouched; module map; `AGENTS.md`
