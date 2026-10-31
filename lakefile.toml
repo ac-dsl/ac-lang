@@ -1,6 +1,8 @@
 name = "ACLang"
+version = "0.1.0"
 defaultTargets = ["ACLang"]
 testDriver = "ACLangTest"
+lintDriver = "batteries/runLinter"
 
 # Local development: share ac-core's built dependencies (Mathlib) instead of rebuilding them.
 # Drop this line once ac-core is required from git.
