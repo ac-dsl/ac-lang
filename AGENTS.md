@@ -90,8 +90,8 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
 - **F3 (fixed 2026-10-31)**: a pipeline claim's statement spelled its blocker as the steps' expansion,
   so `‖`, `^` and `;` after it could not match `c.zeta`; `elabClaimPipe` now defines `c.zeta` first and
   restates the proof's blocker with it (`congr_block`), as plain claims already had. `(a ‖ b) ; c` and
-  `‖`/`^` over a pipeline claim declare (`ac-classical/ACClassicalTest/Bench/E/E2b.lean`: the 8-key sum as
-  a tree of binary claims).
+  `‖`/`^` over a pipeline claim declare (`ACLangTest/Lang/Pipeline.lean`; the 8-key sum as a tree of
+  binary claims costs ~38k, `plans/cheap-proofs.md`).
 - **F6**: generated pipeline proofs take the setting's unused instances (`unusedSectionVars`).
 - **F8**: a discharge whose instance argument the claim's context cannot supply is accepted with the
   instance a metavariable, the figure silently "not a number". Reject it, or owe it by name.

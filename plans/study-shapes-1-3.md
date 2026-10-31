@@ -1,3 +1,5 @@
+> Scaffolding files named below (`S1Hand`, `W4Comp`, …) were never committed and are not part of the release; the numbers stand.
+
 # Study 1-2-3: cheapest proof technique per statement shape
 
 All numbers: `#count_heartbeats in`, default limit, standard axioms checked (`#print axioms`) on every headline

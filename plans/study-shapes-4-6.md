@@ -1,3 +1,5 @@
+> Scaffolding files named below (`Auth.lean`, `Toy*.lean`, …) were never committed and are not part of the release; the numbers stand.
+
 # Study 456: composition, invariant/hybrid chains, game hops (heartbeats, `#count_heartbeats in`, limit 200000)
 
 Files here: Pipe.lean (pad+trunc pipeline, generated), Comp.lean (par/pow/3-step), F3a/F3b/F3pow.lean (F3 repro),
