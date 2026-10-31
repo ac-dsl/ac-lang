@@ -112,7 +112,7 @@ theorem AsksPer.mono {α : Converter P Q} {k m : ℕ} (h : α.AsksPer k) (hkm : 
 
 theorem asksPer_id : (Converter.id P).AsksPer 1 := fun _ => ⟨by omega, trivial⟩
 
-theorem asksPer_relay [SymmetricCategory C] (m : Relabel P Q) : (Converter.relay m).AsksPer 1 :=
+theorem asksPer_relay (m : Relabel P Q) : (Converter.relay m).AsksPer 1 :=
   fun _ => ⟨by omega, trivial⟩
 
 theorem asksPer_comp {α : Converter P Q} {β : Converter Q S} {a b : ℕ} (hα : α.AsksPer a)
@@ -183,7 +183,6 @@ def Asks : Eff I α → ℕ → Prop
   | @Eff.draw _ _ _ _ _ _ _ _ _ _ _ _ k, n => ∀ x, Asks (k x) n
   | .ask _ _ k, n => 0 < n ∧ ∀ a, Asks (k a) (n - 1)
 
-@[simp] theorem asks_pure (a : α) (n : ℕ) : (Eff.pure a : Eff I α).Asks n := trivial
 @[simp] theorem asks_pure' (a : α) (n : ℕ) : (Pure.pure a : Eff I α).Asks n := trivial
 @[simp] theorem asks_draw (X : Type) [Fintype X] [Nonempty X] [CanHold C X] (k : X → Eff I α)
     (n : ℕ) : (Eff.draw X k).Asks n ↔ ∀ x, (k x).Asks n := Iff.rfl

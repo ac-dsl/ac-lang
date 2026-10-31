@@ -60,7 +60,9 @@ deriving Inhabited
 def partsOf (ps : Array TParty) (f : TParty → Bool) (k : Name) : Lay :=
   .sum ((ps.zipIdx.filter (f ·.1)).map (Lay.idx k ·.2))
 
+/-- Whether the party can be corrupted at all: it has a corruption mode. -/
 def TParty.corrupt (p : TParty) : Bool := p.active.isSome
+/-- Whether the party is *actively* corrupted: once corrupted, its answers are programmed. -/
 def TParty.programs (p : TParty) : Bool := p.active == some true
 
 /-- Party `i`'s face and corruption port. -/
@@ -156,12 +158,19 @@ def corrPorts (M : Term) (n : Nat) : CommandElabM Term := do
 /-- A party of the corruptible protocol: its engine, its outside and inside, its adversary face, and
 how the programmed reading sees it. -/
 structure Engine where
+  /-- The party's engine, as a converter term. -/
   conv : Term
+  /-- Its outside: the face it answers. -/
   out : Term
+  /-- Its inside: the faces it asks. -/
   inside : Term
+  /-- Its adversary face, when it is corrupted in its own way. -/
   adv : Option Term
+  /-- Its corruption mode. -/
   tp : TParty
+  /-- Its converter in the programmed reading. -/
   convP : Term
+  /-- Its outside in the programmed reading. -/
   outP : Term
 
 /-- **A party corrupted in its own way** (`corrupted:` and handlers): its adversary face `E`; once it is

@@ -110,6 +110,7 @@ def queriesIn (h : Expr) : MetaM (Option Nat) := do
     let start := info.numParams + 1 + info.numDiscrs
     return some ((body.getAppArgs.extract start (start + info.numAlts)).foldl (fun m a => max m (count a)) 0)
 
+/-- Whether each generated classical converter is certified for the queries cost model. -/
 register_option acspec.certify : Bool := {
   defValue := true
   descr := "certify what each generated classical converter asks, for the queries cost model"
@@ -470,7 +471,7 @@ def bitsOf (x : Float) : String :=
 (`ConstructsAgainst`, `AdvConstructs`, `UCAdaptiveConstructs`), applied, through `c.statement`,
 `concl` and the abbreviations. -/
 partial def statementOf (c : Name) (xs : Array Expr) : MetaM Expr := do
-  let rec go (e : Expr) (fuel : Nat) : MetaM Expr := do
+  let rec /-- Unfold `e` until it is a constant of the core, within `fuel` unfoldings. -/ go (e : Expr) (fuel : Nat) : MetaM Expr := do
     if [``AC.ConstructsAgainst, ``AC.AdvConstructs, ``AC.UCAdaptiveConstructs].any e.isAppOf then
       return e
     let some e' ← withTransparency .all (unfoldDefinition? e) | throwError "`{c}` states {e}"
@@ -651,6 +652,7 @@ def strengthLines (c : Name) (M? : Option Term) (at_ : Array (Name × Term) := #
 syntax (name := strengthCmd) "#strength " ident (" in " term:max)?
   (" at " sepBy1(ident " := " term, ", "))? : command
 
+/-- Elaborate `#strength`. -/
 @[command_elab strengthCmd] def elabStrength : CommandElab := fun stx => do
   let st ← liftCoreM <| realizeGlobalConstNoOverload (mkIdent (stx[1]!.getId ++ `statement))
   liftTermElabM <| addConstInfo stx[1]! st
@@ -695,7 +697,7 @@ def boundErrors {α : Type} (M ea es : Expr) (adaptive : Bool)
       let abs (p : Expr) := do mkLambdaFVars (#[X] ++ hs) (← instantiateMVars p)
       return (hyps, ← abs pa, ← abs ps)
   -- then each hypothesis for every `X`
-  let rec go : List (Name × Expr) → Array Expr → TermElabM α
+  let rec /-- Introduce the hypotheses one at a time, then the errors' bounds, for every budget. -/ go : List (Name × Expr) → Array Expr → TermElabM α
     | [], Hs => do
       let at_ (f : Expr) := withLocalDeclD xn xd fun X => do
         mkLambdaFVars #[X] (f.beta (#[X] ++ Hs.map (mkApp · X)))
@@ -750,6 +752,7 @@ namespace AcSpec
 
 open Lean Elab Command ACLang.Elab
 
+/-- The non-reserved keyword `strength`. -/
 def kwStrength : ParserDescr := .nonReservedSymbol "strength" true
 
 /-- **`strength c in M`**: declare `c.strength`, the claim `c` against the distinguishers within
@@ -757,6 +760,7 @@ each budget of the cost model `M`, within its errors' bounds, with what nothing 
 hypotheses. -/
 scoped syntax (name := acStrength) kwStrength ident " in " term : command
 
+/-- Elaborate `strength c in M`. -/
 @[command_elab acStrength] def elabStrengthDecl : CommandElab := fun stx => do
   let st ← liftCoreM <| realizeGlobalConstNoOverload (mkIdent (stx[1]!.getId ++ `statement))
   liftTermElabM <| addConstInfo stx[1]! st

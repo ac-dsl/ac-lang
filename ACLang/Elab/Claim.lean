@@ -95,9 +95,13 @@ partial def Comp.view (sel : Sel) : Comp → CommandElabM View
 /-- What blocks a resource: the blocking converter, its parameters, the resource as its declaration
 writes it, and the questions of its benign outside. -/
 structure Blocking where
+  /-- The blocking converter's declaration. -/
   decl : Name
+  /-- Its parameters. -/
   params : Array Name
+  /-- The resource it blocks, as written. -/
   pattern : Syntax
+  /-- The questions of the benign outside. -/
   out : Array Question
 deriving Inhabited
 

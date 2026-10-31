@@ -40,8 +40,10 @@ variable {C : Type u} [Category.{v} C] [MonoidalCategory C] [SymmetricCategory C
 budget. A larger budget admits more. -/
 structure CostModel (C : Type u) [Category.{v} C] [MonoidalCategory C] [SymmetricCategory C]
     [Model C] where
+  /-- What a distinguisher may spend. -/
   Budget : Type
   [order : Preorder Budget]
+  /-- Whether a distinguisher stays within a budget. -/
   Within : ∀ {P : Interface C}, Distinguisher P → Budget → Prop
   mono : ∀ {P : Interface C} {D : Distinguisher P} {b b' : Budget}, b ≤ b' → Within D b → Within D b'
 

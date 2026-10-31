@@ -20,8 +20,11 @@ open Lean Elab Command Lean.Parser.Term
 
 /-- A question of a face: the names on the way to it, the question, and its port. -/
 structure Leaf where
+  /-- The names on the way to it. -/
   path : List Name
+  /-- The question. -/
   q : Question
+  /-- Its port, as a term. -/
   port : Term
   /-- Whether its face is hybrid. -/
   hybrid : Bool := false
@@ -142,7 +145,9 @@ partial def faceOfRef (t : Syntax) (sel : Sel) : CommandElabM View := do
 
 /-- A handler: its syntax, and the party whose converter declared it. -/
 structure Handler where
+  /-- The handler's syntax. -/
   stx : Syntax
+  /-- The party whose converter declared it, if any. -/
   party : Option Name := none
 
 /-- The questions an inside face answers, as the code asking them. -/

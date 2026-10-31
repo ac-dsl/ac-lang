@@ -206,7 +206,7 @@ and the next values.
 abbrev CIface.Handler (I O : CIface C) (Ts : List (RegTy C)) :=
   ∀ j, O.Q j → Vals Ts → Eff I (O.A j × Vals Ts)
 ```
-<sub>`ACLang.CIface.Handler` — ACLang/Target/Eff/Defs.lean:205</sub>
+<sub>`ACLang.CIface.Handler` — ACLang/Target/Eff/Defs.lean:208</sub>
 
 **A classical resource**: a handler that asks nothing. Reducible, as `conv` is: its `State` must
 reduce where a proof computes with it.
@@ -218,7 +218,7 @@ reduce where a proof computes with it.
   init := (init.toProg (Γ := []) fun v => .ret (writeVals Ts v)).close
   step j := (h.answer j).close
 ```
-<sub>`ACLang.CIface.Handler.res` — ACLang/Target/Eff/Defs.lean:225</sub>
+<sub>`ACLang.CIface.Handler.res` — ACLang/Target/Eff/Defs.lean:228</sub>
 
 **A classical converter**, from its handler and its initial code.
 
@@ -229,7 +229,7 @@ reduce where a proof computes with it.
   init := (init.toProg (Γ := []) fun v => .ret (writeVals Ts v)).close
   answer := h.answer
 ```
-<sub>`ACLang.CIface.Handler.conv` — ACLang/Target/Eff/Defs.lean:218</sub>
+<sub>`ACLang.CIface.Handler.conv` — ACLang/Target/Eff/Defs.lean:221</sub>
 
 A drawn field, `state face : Bool <-$ uniform Bool`, is drawn when the resource is prepared:
 
@@ -952,12 +952,13 @@ start alike (`init`) and answer alike (`step`).
 structure Simulation (h : CIface.Handler I O Ts) (i₀ : Eff (CIface.empty (C := C)) (Vals Ts))
     (h₁ : CIface.Handler I M T₁) (i₁ : Eff (CIface.empty (C := C)) (Vals T₁))
     (h₂ : CIface.Handler M O T₂) (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) where
+  /-- The map from the state of `h` to the states of the upper handler and the lower one. -/
   f : Vals Ts → Vals T₂ × Vals T₁
   init : f <$> i₀ = (do let v₁ ← i₁; let v₂ ← i₂; pure (v₂, v₁))
   step : ∀ j q v, (fun y => (y.1, f y.2)) <$> h j q v =
     (fun r => (r.1.1, (r.1.2, r.2))) <$> (h₂ j q (f v).1).interp h₁ (f v).2
 ```
-<sub>`ACLang.Simulation` — ACLang/Target/Simulate/Defs.lean:74</sub>
+<sub>`ACLang.Simulation` — ACLang/Target/Simulate/Defs.lean:71</sub>
 
 **A classical converter is equivalent to a stack** simulating it.
 
@@ -965,7 +966,7 @@ structure Simulation (h : CIface.Handler I O Ts) (i₀ : Eff (CIface.empty (C :=
 theorem Simulation.equiv (s : Simulation h i₀ h₁ i₁ h₂ i₂) :
     h.conv i₀ ≈ (h₁.conv i₁).comp (h₂.conv i₂) := ⋯
 ```
-<sub>`ACLang.Simulation.equiv` — ACLang/Target/Simulate/Basic.lean:254</sub>
+<sub>`ACLang.Simulation.equiv` — ACLang/Target/Simulate/Basic.lean:253</sub>
 
 Lemmas the language does not need for itself are in `ac-helpers`; what classical code means in a
 given model is the model's package's business (`ac-classical`: in the classical model a handler's
@@ -1133,8 +1134,10 @@ budget. A larger budget admits more.
 ```lean
 structure CostModel (C : Type u) [Category.{v} C] [MonoidalCategory C] [SymmetricCategory C]
     [Model C] where
+  /-- What a distinguisher may spend. -/
   Budget : Type
   [order : Preorder Budget]
+  /-- Whether a distinguisher stays within a budget. -/
   Within : ∀ {P : Interface C}, Distinguisher P → Budget → Prop
   mono : ∀ {P : Interface C} {D : Distinguisher P} {b b' : Budget}, b ≤ b' → Within D b → Within D b'
 ```
@@ -1146,7 +1149,7 @@ statements take one.
 ```lean
 def CostModel.cls (b : M.Budget) : Set (Distinguisher P) := {D | M.Within D b}
 ```
-<sub>`ACLang.CostModel.cls` — ACLang/Target/Cost/Defs.lean:52</sub>
+<sub>`ACLang.CostModel.cls` — ACLang/Target/Cost/Defs.lean:54</sub>
 
 **Absorbing `α` costs `t`**: a distinguisher within `b`, with `α` absorbed, is within `t b` —
 the closure of the classes under absorbing `α` that the core's `seq` and `par` assume.
@@ -1155,7 +1158,7 @@ the closure of the classes under absorbing `α` that the core's `seq` and `par` 
 def Overhead (α : Converter P Q) (t : M.Budget → M.Budget) : Prop :=
   ∀ (D : Distinguisher Q) b, D ∈ M.cls b → α.comp D ∈ M.cls (t b)
 ```
-<sub>`ACLang.Overhead` — ACLang/Target/Cost/Defs.lean:56</sub>
+<sub>`ACLang.Overhead` — ACLang/Target/Cost/Defs.lean:58</sub>
 
 **A construction within a budget**: against the distinguishers within `b`, within its errors'
 bounds at `b`.
@@ -1178,7 +1181,7 @@ claim restricted to `M.cls b` is the statement.
 def ErrBound (ε : Err P) (f : M.Budget → ℝ) : Prop :=
   ∀ b, ∀ D ∈ M.cls (P := P) b, ε D ≤ f b
 ```
-<sub>`ACLang.ErrBound` — ACLang/Target/Cost/Defs.lean:61</sub>
+<sub>`ACLang.ErrBound` — ACLang/Target/Cost/Defs.lean:63</sub>
 
 **An error at a distinguisher with `α` absorbed** is bounded at `α`'s overhead.
 
@@ -1238,7 +1241,7 @@ def Asks : {A B : C} → Prog P A B → ℕ → Prop
 theorem overhead_asks {α : Converter P Q} {k : ℕ} (hα : α.AsksPer k) :
     Overhead queries α fun (q : ℕ) => k * q := ⋯
 ```
-<sub>`ACLang.overhead_asks` — ACLang/Target/Cost/Queries.lean:249</sub>
+<sub>`ACLang.overhead_asks` — ACLang/Target/Cost/Queries.lean:248</sub>
 
 Each classical converter the language generates is certified as it is generated — `N.asks`, how
 many questions it asks per question it answers, read off its code and proved by it

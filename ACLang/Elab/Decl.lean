@@ -20,10 +20,15 @@ open Lean Elab Command Lean.Parser.Term
 /-- What a generated declaration is made with: the model, its name, parameters and binders, and the
 arguments a reference to what it generates applies. -/
 structure DeclCtx where
+  /-- The model. -/
   M : Term
+  /-- The declaration's name. -/
   N : Name
+  /-- Its parameters, as binders. -/
   binders : Array (TSyntax ``bracketedBinder)
+  /-- The arguments a reference to what it generates applies. -/
   args : Array Term
+  /-- Its namespace. -/
   ns : Name
 
 /-- The declaration `N`, its parameters, and the instance arguments the types it holds need. -/
@@ -115,8 +120,11 @@ def rulesFor (face : Name) (rules : Array Rule) (q : Question) : CommandElabM (A
 /-- A classical declaration's state: its fields' register types, the fields as locals, and the state
 as the tuple of the fields. -/
 structure CState where
+  /-- The fields' register types, as a list. -/
   Ts : Term
+  /-- The fields, as locals. -/
   vars : Array Ident
+  /-- The state, as the tuple of the fields. -/
   state : Term
 
 /-- The classical state of the fields `fields`. -/

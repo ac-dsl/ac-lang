@@ -28,6 +28,7 @@ inductive Source where
   | asked (face tag : Name)
 deriving BEq, Inhabited
 
+/-- A source, as written in the report. -/
 def Source.text : Source → String
   | .field x => toString x
   | .asked f t => s!"{f}.{t}"
@@ -158,6 +159,7 @@ def leakageOf (r : Name) : CommandElabM (Option (Array String)) := do
 /-- **`#leakage R`**: what each of `R`'s answers can reveal, and of what. -/
 syntax (name := leakageCmd) "#leakage " ident : command
 
+/-- Elaborate `#leakage`. -/
 @[command_elab leakageCmd] def elabLeakage : CommandElab := fun stx => do
   let r ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo stx[1]!
   let some ls ← leakageOf r

@@ -45,9 +45,6 @@ def Eff.interp {I M : CIface C} {T : List (RegTy C)} {α : Type} (h : CIface.Han
   | .ask i q k, s => h i q s >>= fun bs => interp h (k bs.1) bs.2
 
 
-/-- The constructor is the monad's `pure`. -/
-@[simp] theorem Eff.pure_eq {M : CIface C} {β : Type} (b : β) : (Eff.pure b : Eff M β) = Pure.pure b := rfl
-
 @[simp] theorem Eff.interp_pure {I M : CIface C} {T : List (RegTy C)} {α : Type}
     (h : CIface.Handler I M T) (a : α) (s : Vals T) :
     (Pure.pure a : Eff M α).interp h s = Pure.pure (a, s) :=
@@ -77,6 +74,7 @@ start alike (`init`) and answer alike (`step`). -/
 structure Simulation (h : CIface.Handler I O Ts) (i₀ : Eff (CIface.empty (C := C)) (Vals Ts))
     (h₁ : CIface.Handler I M T₁) (i₁ : Eff (CIface.empty (C := C)) (Vals T₁))
     (h₂ : CIface.Handler M O T₂) (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) where
+  /-- The map from the state of `h` to the states of the upper handler and the lower one. -/
   f : Vals Ts → Vals T₂ × Vals T₁
   init : f <$> i₀ = (do let v₁ ← i₁; let v₂ ← i₂; pure (v₂, v₁))
   step : ∀ j q v, (fun y => (y.1, f y.2)) <$> h j q v =
@@ -117,6 +115,7 @@ one's state alone (`right`). -/
 structure SimulationBeside (h : CIface.Handler I (O.sum A) Ts) (i₀ : Eff (CIface.empty (C := C)) (Vals Ts))
     (h₁ : CIface.Handler I (M.sum A) T₁) (i₁ : Eff (CIface.empty (C := C)) (Vals T₁))
     (h₂ : CIface.Handler M O T₂) (i₂ : Eff (CIface.empty (C := C)) (Vals T₂)) where
+  /-- The map from the state of `h` to the states of the upper handler and the lower one. -/
   f : Vals Ts → Vals T₂ × Vals T₁
   init : f <$> i₀ = (do let v₁ ← i₁; let v₂ ← i₂; pure (v₂, v₁))
   left : ∀ j q v, (fun y => (y.1, f y.2)) <$> h (.inl j) q v =

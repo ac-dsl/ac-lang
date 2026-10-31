@@ -111,30 +111,42 @@ def claimPanel (stx : Syntax) : CommandElabM Report := do
   let st := if st.isEmpty then #[] else #[("strength", "\n".intercalate st.toList)]
   return { r with folds := #[("budget", "\n".intercalate ls.toList)] ++ st }
 
+/-- Elaborate `resource N … where …`. -/
 @[command_elab acResource] def elabResourceCmd : CommandElab :=
   declaration (fun stx => do elabResource stx; autoBlocking stx) resourcePanel
+/-- Elaborate `resource N := M with …`. -/
 @[command_elab acResourceWith] def elabResourceWithCmd : CommandElab :=
   declaration elabResourceWith resourcePanel
+/-- Elaborate `scheme S where …`. -/
 @[command_elab acScheme] def elabSchemeCmd : CommandElab := declaration elabScheme (plainReport "scheme" [])
+/-- Elaborate `scheme S`, bringing a declared scheme into scope. -/
 @[command_elab acSchemeUse] def elabSchemeUseCmd : CommandElab := elabSchemeUse
+/-- Elaborate `resource N := π on [ … ]`. -/
 @[command_elab acSystem] def elabSystemCmd : CommandElab :=
   declaration elabSystem (plainReport "resource" ["resource"])
+/-- Elaborate `protocol π where …`. -/
 @[command_elab acProtocol] def elabProtocolCmd : CommandElab :=
   declaration (fun stx => do genCorruptible (← elabProtocol stx))
     (plainReport "protocol" ["assumes", "builds", "converter", "corrupted"])
+/-- Elaborate `blocking b for E of R := …`. -/
 @[command_elab acBlocking] def elabBlockingCmd : CommandElab :=
   declaration (elabBlocking · false) (plainReport "blocking" ["blocking", "interface", "state"])
+/-- Elaborate `blocking b for E of R := skip`. -/
 @[command_elab acBlockingSkip] def elabBlockingSkipCmd : CommandElab :=
   declaration (elabBlocking · true) (plainReport "blocking" ["blocking"])
+/-- Elaborate `assumption a : eps := X ~[eps] Y`. -/
 @[command_elab acAssumption] def elabAssumptionCmd : CommandElab :=
   declaration elabAssumption (plainReport "assumption" ["assumption"])
+/-- Elaborate `claim c : R -[ π, e ]-> T where …`. -/
 @[command_elab acClaim] def elabClaimCmd : CommandElab := declaration (fun stx => do
   if stx[10]!.getNumArgs > 0 then
     let tComp := stx[9]!
     elabAdvClaim stx (← readRes stx[3]!) (.leaf tComp[0]!.getId tComp[2]!) tComp
   else elabClaim stx) claimPanel
+/-- Elaborate `protocol p := pipeline`. -/
 @[command_elab acProtocolPipe] def elabProtocolPipeCmd : CommandElab :=
   declaration elabProtocolPipe (plainReport "protocol" ["protocol"])
+/-- Elaborate `claim c : R -[ p ]-> T` over a pipeline. -/
 @[command_elab acClaimPipe] def elabClaimPipeCmd : CommandElab :=
   declaration (elabClaimPipe advSteps) claimPanel
 

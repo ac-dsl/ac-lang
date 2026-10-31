@@ -23,6 +23,7 @@ namespace ACLang.Elab
 open Lean Elab Command Meta Server ProofWidgets
 open scoped ProofWidgets.Jsx
 
+/-- Whether the text of each declaration's panel is logged. -/
 register_option acspec.showPanels : Bool := {
   defValue := false
   descr := "log the text of each declaration's panel"
@@ -68,8 +69,11 @@ def skipRoots : List Name :=
 
 /-- A theorem proving a claim: its name, what else it assumes, and whether it rests on `sorry`. -/
 structure ProofInfo where
+  /-- The theorem. -/
   thm : Name
+  /-- What else it assumes. -/
   needs : Array String
+  /-- Whether it rests on `sorry`. -/
   usesSorry : Bool
 
 /-- **Every theorem in scope concluding `target`**, other than `exclude`: this file's, and those of
@@ -119,11 +123,15 @@ partial def claimStatus (c : Name) : MetaM (String × Array String) := do
 /-- What a panel shows: a headline, a body, sections folded beneath it, and what the declaration
 generated. -/
 structure Report where
+  /-- The headline. -/
   title : String
+  /-- The status shown beside the headline. -/
   status : String := ""
+  /-- The lines of the body. -/
   body : Array String
   /-- Sections shown folded: a title, and the text. -/
   folds : Array (String × String) := #[]
+  /-- The declaration the panel is for. -/
   decl : Name
 
 /-- The Lean generated for `decl` and every declaration under it, in order. -/
@@ -222,6 +230,7 @@ def plainReport (kind : String) (keys : List String) (stx : Syntax) : CommandEla
 reducible again — what a proof about them computes with. -/
 syntax (name := unsealSpec) "unseal_spec " (ppSpace ident)+ " in " command : command
 
+/-- Elaborate `unseal_spec`. -/
 @[command_elab unsealSpec] def elabUnsealSpec : CommandElab := fun stx => do
   let m := sealedExt.getState (← getEnv)
   let ns ← stx[1]!.getArgs.foldlM (init := #[]) fun acc id => do
@@ -237,6 +246,7 @@ syntax (name := unsealSpec) "unseal_spec " (ppSpace ident)+ " in " command : com
 /-- **`#generated c`**: the Lean the language generated for `c`, and for everything under it. -/
 syntax (name := generatedCmd) "#generated " ident : command
 
+/-- Elaborate `#generated`. -/
 @[command_elab generatedCmd] def elabGenerated : CommandElab := fun stx => do
   let n := stx[1]!.getId
   for c in [(← getCurrNamespace) ++ n, n] do

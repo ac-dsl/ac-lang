@@ -62,11 +62,13 @@ partial def Comp.same : Comp → Comp → Bool
   | .pow _ c n, .pow _ c' n' => c.same c' && synEq n n'
   | _, _ => false
 
+/-- The component, as written in a message. -/
 partial def Comp.show : Comp → String
   | .leaf n t => s!"{n} : {t.prettyPrint}"
   | .group ps => "[" ++ ", ".intercalate (ps.map Comp.show).toList ++ "]"
   | .pow n c k => s!"{n} : [{c.show}] ^ {k.prettyPrint}"
 
+/-- The component, with the part named `a` renamed `b`. -/
 partial def Comp.rename (a b : Name) : Comp → Comp
   | .leaf n t => .leaf (if n == a then b else n) t
   | .group ps => .group (ps.map (·.rename a b))
@@ -80,9 +82,13 @@ def groupOf (ps : Array Comp) : Comp := if ps.size == 1 then ps[0]! else .group 
 /-- A part of a pipeline: its proof, what it assumes and builds, and its assumed-side adapter —
 its assumed-side blocking converter is `blocked assumed ; ζ`. -/
 structure Part where
+  /-- Its proof. -/
   proof : Term
+  /-- What it assumes. -/
   assumed : Comp
+  /-- What it builds. -/
   target : Comp
+  /-- Its assumed-side adapter. -/
   zeta : Term
   /-- Against adaptive corruption: that its adversary structure is closed downwards. -/
   adv : Option Term := none
@@ -110,8 +116,11 @@ def hypFor (hs : Hyps) (c : Name) : CommandElabM (Hyps × Ident) := do
 /-- Composing claims against adaptive corruption, as `ACLang.Adaptive` does it: that a claim's
 adversary structure is closed downwards, that the intersection of two is, and `a ; b`. -/
 structure AdvSteps where
+  /-- That a claim's adversary structure is closed downwards. -/
   closed : CommandElabM Term
+  /-- The intersection of two adversary structures. -/
   inter : Term → Term → CommandElabM Term
+  /-- `a ; b` against adaptive corruption. -/
   seq : Syntax → Part → Part → Term → Term → CommandElabM Part
 
 mutual

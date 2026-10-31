@@ -67,6 +67,7 @@ deriving Inhabited
 
 /-- What a payload or an answer is made of, in order. -/
 structure Shape where
+  /-- The components, in order. -/
   parts : Array QPart := #[]
 deriving Inhabited
 
@@ -80,10 +81,13 @@ def prodVal (vs : Array Term) : CommandElabM Term := do
 
 namespace Shape
 
+/-- The classical components. -/
 def cls (s : Shape) : Array Term := s.parts.filterMap fun | .cl t => some t | _ => none
+/-- The quantum components. -/
 def qus (s : Shape) : Array Term := s.parts.filterMap fun | .qu o => some o | _ => none
 /-- The classical components, as one type, `Unit` when there are none. -/
 def clTy (s : Shape) : CommandElabM Term := prodTy s.cls
+/-- Whether the shape holds no quantum data. -/
 def isClassical (s : Shape) : Bool := s.qus.isEmpty
 
 end Shape
@@ -93,6 +97,7 @@ an object of the model may coerce to a type. -/
 partial def prodParts (t : Syntax) : Array Syntax :=
   if t.isOfKind ``paren then prodParts t[1]! else go t
 where
+  /-- The components of a right-nested product. -/
   go (t : Syntax) : Array Syntax := if t.getKind == `«term_×_» then #[t[0]!] ++ go t[2]! else #[t]
 
 /-- The shape of a payload or an answer type. -/
@@ -134,20 +139,28 @@ def Shape.split (sh : Shape) (v? : Option Syntax) (ref : Syntax) :
 
 /-- A quantum value held: its name, and its object. -/
 structure QVar where
+  /-- The value's name. -/
   name : Name
+  /-- Its object. -/
   obj : Term
 deriving Inhabited
 
 /-- A question asked inside: its port, whether it is hybrid, and its shapes. -/
 structure Ask where
+  /-- The port asked. -/
   port : Term
+  /-- Whether its face carries quantum data. -/
   hybrid : Bool
+  /-- The shape of the question's payload. -/
   payload : Shape
+  /-- The shape of its answer. -/
   answer : Shape
 
 /-- Where a body is generated. -/
 structure QEnv where
+  /-- The model. -/
   M : Term
+  /-- The declaration's parameters. -/
   params : Array Syntax
   /-- The quantum values held, in order. -/
   Γ : Array QVar
@@ -159,17 +172,24 @@ structure QEnv where
   facts : Facts := []
   /-- The answer being produced, and whether its port is hybrid. -/
   answer : Shape
+  /-- Whether the answer's port is hybrid. -/
   hybridOut : Bool
   /-- In a converter: the inside, and its questions by name. -/
   inner? : Option Term := none
+  /-- Reads a question asked inside, when the syntax is one. -/
   ask? : Option (Syntax → CommandElabM (Option Ask)) := none
 
 namespace QEnv
 
+/-- The objects of the quantum values held. -/
 def objs (e : QEnv) : Array Term := e.Γ.map (·.obj)
+/-- Their names. -/
 def names (e : QEnv) : Array Name := e.Γ.map (·.name)
+/-- Whether the quantum value `n` is held. -/
 def has (e : QEnv) (n : Name) : Bool := e.Γ.any (·.name == n)
+/-- Whether `n` is a quantum field. -/
 def isQField (e : QEnv) (n : Name) : Bool := e.qFields.any (·.name == n)
+/-- Whether `n` is a classical field. -/
 def isClField (e : QEnv) (n : Name) : Bool :=
   e.clFields.any fun f => (patVars f.pat).any (·.getId == n)
 /-- The facts that still hold once the names `p` binds are bound anew. -/

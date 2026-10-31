@@ -80,7 +80,7 @@ theorem takeover_transparent {ι : Type} [DecidableEq O.Port] (p : ι) (active :
     simp only [takeover]
     split
     · trivial
-    · exact Eff.AsksOnly.bind (by simp [lab]) fun _ => trivial
+    · exact Eff.AsksOnly.bind (by simp [lab, Eff.asksOnly_query]) fun _ => trivial
   · cases u; cases q
     exact Eff.AsksOnly.bind ((Eff.asksOnly_query _ _).2 (by simp [lab])) fun _ => trivial
   · trivial

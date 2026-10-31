@@ -20,7 +20,7 @@ section interp
 
 variable {I M : CIface C} {T : List (RegTy C)} {α β : Type} (h : CIface.Handler I M T)
 
-@[simp] theorem Eff.interp_query (i : M.Port) (q : M.Q i) (s : Vals T) :
+theorem Eff.interp_query (i : M.Port) (q : M.Q i) (s : Vals T) :
     (Eff.query i q).interp h s = h i q s := by
   simp only [Eff.query, Eff.interp]
   exact bind_pure _
@@ -233,7 +233,6 @@ theorem init_stackMap (init : Eff (CIface.empty (C := C)) (Vals Ts))
     ← rightUnitor_inv_naturality_assoc, close_toProg_comp (I := CIface.empty)]
   refine close_toProg_congr (I := CIface.empty) (fun v₂ => ?_) i₂
   simp [Prog.comp, Prog.precomp, writePair, tensorHom_def, unitors_inv_equal]
-  rfl
 
 variable {h : CIface.Handler I O Ts} {i₀ : Eff (CIface.empty (C := C)) (Vals Ts)}
   {h₁ : CIface.Handler I M T₁} {i₁ : Eff (CIface.empty (C := C)) (Vals T₁)}

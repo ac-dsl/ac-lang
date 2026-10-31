@@ -36,17 +36,24 @@ open Lean Parser
 
 /-! ## Commands' heads: keywords at the start of a command, names everywhere else -/
 
+/-- The non-reserved keyword `resource`. -/
 def kwResource : ParserDescr := .nonReservedSymbol "resource" true
+/-- The non-reserved keyword `protocol`. -/
 def kwProtocol : ParserDescr := .nonReservedSymbol "protocol" true
+/-- The non-reserved keyword `blocking`. -/
 def kwBlocking : ParserDescr := .nonReservedSymbol "blocking" true
+/-- The non-reserved keyword `claim`. -/
 def kwClaim : ParserDescr := .nonReservedSymbol "claim" true
+/-- The non-reserved keyword `assumption`. -/
 def kwAssumption : ParserDescr := .nonReservedSymbol "assumption" true
+/-- The non-reserved keyword `scheme`. -/
 def kwScheme : ParserDescr := .nonReservedSymbol "scheme" true
 
 /-! ## Bodies -/
 
 /-- A question at a port, `Tag T => Reply U`; the payloads are optional. -/
 declare_syntax_cat acQuestion
+/-- The question `Tag T => Reply U`. -/
 scoped syntax (name := question)
   withPosition(ident (colGt term:max)? unicode(" ⇒ ", " => ") ident (colGt term:max)?) : acQuestion
 
@@ -54,15 +61,24 @@ scoped syntax (name := question)
 declare_syntax_cat acStmt (behavior := symbol)
 /-- A body: statements, one per line, aligned. -/
 declare_syntax_cat acBody
+/-- A body: its statements. -/
 scoped syntax (name := body) many1Indent(acStmt) : acBody
 
+/-- `reply R e`: answer with the reply `R`, carrying `e` if it has a payload. -/
 scoped syntax (name := sReply) "reply " ident (colGt term:max)? : acStmt
+/-- `let p := e`: a pure local. -/
 scoped syntax (name := sLet) "let " term:max " := " term : acStmt
+/-- `when c: body`: if `c` holds, run `body`; otherwise go on. -/
 scoped syntax (name := sWhen) "when " (atomic(acMem) <|> term) " : " acBody : acStmt
+/-- `for x in xs: body`: run `body` for each `x`. -/
 scoped syntax (name := sFor) "for " ident " in " term " : " acBody : acStmt
+/-- `x <-$ d`: draw `x` from `d`, a uniform draw or a randomised algorithm. -/
 scoped syntax (name := sSample) term:max unicode(" ←$ ", " <-$ ") term : acStmt
+/-- `x <- c`: bind the answer of the question or algorithm `c` (`using` names the component that answers). -/
 scoped syntax (name := sBind) term:max unicode(" ← ", " <- ") term (" using " ident)? : acStmt
+/-- `x := e`: assign a state field. -/
 scoped syntax (name := sAssign) ident " := " term : acStmt
+/-- `c a`: ask the question `c`, with payload `a`, and discard its answer. -/
 scoped syntax (name := sCall) ident (colGt term:max)? : acStmt
 /-- `drop q`: discard quantum data, explicitly. -/
 scoped syntax (name := sDrop) "drop " ident : acStmt
@@ -71,15 +87,21 @@ scoped syntax (name := sDrop) "drop " ident : acStmt
 
 /-- A rule's trigger: the question it answers, a guard, and a body. -/
 declare_syntax_cat acTrigger (behavior := symbol)
+/-- `on Tag p requires g do body`: the question a rule answers, its guard and its body. -/
 scoped syntax (name := trigger)
   "on " ident (colGt argBeforeDo)? (" requires " termBeforeDo)? " do " acBody : acTrigger
 
 /-- An item of a resource, converter, simulator or reduction. -/
 declare_syntax_cat acItem (behavior := symbol)
+/-- `interface F : Q`: a face with one question. -/
 scoped syntax (name := ifaceOne) "interface " ident " : " acQuestion : acItem
+/-- `interface F` and its questions, one per line. -/
 scoped syntax (name := ifaceMany) "interface " ident (colGt many1Indent(acQuestion))? : acItem
+/-- `state x : T := e`: a state field starting at `e`. -/
 scoped syntax (name := stateDef) "state " term:max " : " term " := " term : acItem
+/-- `state x : T <-$ d`: a state field drawn when the resource is prepared. -/
 scoped syntax (name := stateDraw) "state " term:max " : " term unicode(" ←$ ", " <-$ ") term : acItem
+/-- `rule r (i in {A, B}): on …`: a rule, at the listed faces. -/
 scoped syntax (name := rule)
   "rule " ident (" (" ident " in " "{" ident,* "}" ")")? " : " acTrigger : acItem
 /-- A handler: the outside question it answers, and a body. -/
@@ -87,6 +109,7 @@ scoped syntax (name := handler) "on " ident (colGt term:max)? unicode(" ⇒ ", "
 /-- What a party does once corrupted: `passive` (it reports to the adversary), `active` (the
 adversary drives it), or handlers of its own on an adversary face. -/
 scoped syntax (name := corruptPreset) "corrupted" ": " (&"passive" <|> &"active") : acItem
+/-- `corrupted:` and items: a party's own adversary face and handlers. -/
 scoped syntax (name := corruptCustom) "corrupted" ":" many1Indent(acItem) : acItem
 
 /-- **`resource N where …`**: a machine with ports. -/
@@ -101,6 +124,7 @@ scoped syntax (name := acResourceWith) kwResource ident " := " ident " with" man
 
 /-- A component of a bundle, `name : Resource args`. -/
 declare_syntax_cat acComp
+/-- A component `name : Resource args`. -/
 scoped syntax (name := comp) ident " : " term : acComp
 /-- Components grouped: `[ [a : X, b : Y], c : Z ]`. -/
 scoped syntax (name := nested) "[" acComp,+ "]" : acComp
@@ -109,7 +133,9 @@ scoped syntax (name := nestedPow) ident " : " "[" acComp,+ "]" " ^ " term:max : 
 
 /-- A resource, or a bundle `[ a : R, b : S, … ]` side by side. -/
 declare_syntax_cat acRes
+/-- A bundle `[ a : R, b : S ]`. -/
 scoped syntax (name := bundle) "[" acComp,+ "]" : acRes
+/-- A single resource. -/
 scoped syntax (name := single) term : acRes
 
 /-- **`resource N := π on [ … ]`**: a system, the protocol `π` run on what it assumes. -/
@@ -120,11 +146,13 @@ scoped syntax (name := acSystem) kwResource ident " := " ident &" on " acRes : c
 /-- An algorithm of a scheme, `name : A -> … -> T` (`T` may be `random T'`), and optionally the
 questions it asks. -/
 declare_syntax_cat acAlg
+/-- An algorithm `name : A -> T`, perhaps asking a question. -/
 scoped syntax (name := alg)
   ident " : " term (", " &"asking " ident " : " term unicode(" ⇒ ", " => ") term)? : acAlg
 
 /-- The types of a scheme, and optionally a hash. -/
 declare_syntax_cat acTypes (behavior := symbol)
+/-- The types of a scheme, and optionally a hash between two of them. -/
 scoped syntax (name := typesDecl)
   "types " ident+ (", " "and " &"a " &"hash " &"from " ident &" to " ident)? : acTypes
 
@@ -139,8 +167,11 @@ scoped syntax (name := acSchemeUse) kwScheme ident : command
 
 /-- An item of a protocol. -/
 declare_syntax_cat acProtoItem (behavior := symbol)
+/-- `assumes c`: a resource the protocol assumes. -/
 scoped syntax (name := assumes) "assumes " acComp : acProtoItem
+/-- `builds c`: the resource the protocol builds. -/
 scoped syntax (name := builds) "builds " acComp : acProtoItem
+/-- `converter c at P := …`: the converter of party `P`. -/
 scoped syntax (name := convDecl) "converter " ident " at " ident " :=" many1Indent(acItem) :
   acProtoItem
 
@@ -165,15 +196,21 @@ scoped syntax (name := acAssumption) kwAssumption ident " : " ident " := " term:
 /-- A claim's error: `0`, an assumption's error through a reduction (`eps via ρ`), or a number
 `(e)`. -/
 declare_syntax_cat acErr
+/-- The error `0`. -/
 scoped syntax (name := errZero) num : acErr
+/-- An error through a reduction, `eps via ρ`. -/
 scoped syntax (name := errVia) ident &" via " ident : acErr
+/-- A numeric error `(e)`. -/
 scoped syntax (name := errConst) "(" term ")" : acErr
 
 /-- Who may be corrupted: an adversary structure `Z` (a set of sets of parties, e.g.
 `{ {}, {A}, {B} }`), corrupted adaptively, statically, or under UC-adaptive security. -/
 declare_syntax_cat acAdv (behavior := symbol)
+/-- `adaptive Z`: adaptive corruption within the structure `Z`. -/
 scoped syntax (name := advAdaptive) &"adaptive " term:max : acAdv
+/-- `static Z`: static corruption within the structure `Z`. -/
 scoped syntax (name := advStatic) &"static " term:max : acAdv
+/-- `uc Z`: UC-adaptive security within the structure `Z`. -/
 scoped syntax (name := advUC) &"uc " term:max : acAdv
 
 /-- What a claim's `where` block declares. -/
@@ -182,6 +219,7 @@ declare_syntax_cat acClaimItem (behavior := symbol)
 nobody is corrupted. -/
 scoped syntax (name := simDecl)
   "simulator " ident (&" for " ident)? (&" uses " acRes)? " :=" many1Indent(acItem) : acClaimItem
+/-- `simulator s := skip`: the simulator that does nothing. -/
 scoped syntax (name := simSkip) "simulator " ident (&" for " ident)? " := " &"skip" : acClaimItem
 /-- **`reduction ρ to R := …`**: the reduction an error `eps via ρ` names. -/
 scoped syntax (name := redDecl) "reduction " ident &" to " acRes " :=" many1Indent(acItem) :
@@ -200,18 +238,25 @@ scoped syntax (name := acClaim) kwClaim ident " :" ppIndent(acRes " -[ " ident "
 
 /-- What a pipeline step applies to: one component, or several. -/
 declare_syntax_cat acOn
+/-- One component. -/
 scoped syntax (name := onOne) ident : acOn
+/-- Several components, `[a, b]`. -/
 scoped syntax (name := onMany) "[" ident,+ "]" : acOn
 
 /-- A step: a claim, perhaps `t` times side by side, perhaps on some components only. -/
 declare_syntax_cat acStep
+/-- A step: a claim `c`, `c ^ n`, or `c on a`. -/
 scoped syntax (name := step) ident (" ^ " term:max)? (&" on " acOn)? : acStep
 
 /-- A pipeline: steps in sequence (`;`), side by side (`‖`), with components renamed (`with`). -/
 declare_syntax_cat acPipe
+/-- A pipeline of one step. -/
 scoped syntax:max (name := pStep) acStep : acPipe
+/-- `a ‖ b`: two steps side by side. -/
 scoped syntax:30 (name := pPar) acStep (unicode(" ‖ ", " || ") <|> " ⊗ ") acStep : acPipe
+/-- `a ; b`: `a`, then `b`. -/
 scoped syntax:20 (name := pSeq) acPipe:20 " ; " acPipe:21 : acPipe
+/-- `p with a := b`: the component `a` of `p`, named `b`. -/
 scoped syntax:25 (name := pWith) acPipe:25 " with " ident " := " ident : acPipe
 
 /-- **`protocol p := pipeline`**: a protocol assembled from claims. -/

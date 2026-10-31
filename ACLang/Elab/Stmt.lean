@@ -39,6 +39,7 @@ structure Ctx where
   /-- The component a `using` names, as the code asking its one question. Converters only. -/
   route? : Option (Syntax → CommandElabM (Option Term)) := none
 
+/-- Whether `x` is a state field of the context. -/
 def Ctx.isField (ctx : Ctx) (x : Syntax) : Bool := x.isIdent && ctx.fields.any (·.getId == x.getId)
 
 /-- `comp.Q`, or `comp.Q a`: a question asked inside, if the context knows one by that name. -/

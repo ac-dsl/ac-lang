@@ -44,8 +44,8 @@ variable {C : Type u} [Category.{v} C] [MonoidalCategory C]
   | [] => 𝟙_ C
   | A :: Γ => A ⊗ ctx Γ
 
-@[simp] theorem ctx_nil : ctx ([] : List C) = 𝟙_ C := rfl
-@[simp] theorem ctx_cons (A : C) (Γ : List C) : ctx (A :: Γ) = A ⊗ ctx Γ := rfl
+theorem ctx_nil : ctx ([] : List C) = 𝟙_ C := rfl
+theorem ctx_cons (A : C) (Γ : List C) : ctx (A :: Γ) = A ⊗ ctx Γ := rfl
 
 /-- A context cut in two. -/
 def appendIso : (Γ₁ Γ₂ : List C) → ctx (Γ₁ ++ Γ₂) ≅ ctx Γ₁ ⊗ ctx Γ₂

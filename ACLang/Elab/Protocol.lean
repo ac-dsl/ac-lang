@@ -16,8 +16,11 @@ open Lean Elab Command Lean.Parser.Term
 /-- What a protocol assumes and builds, and its corruptible parties: each one's name, whether it is
 actively corrupted, and its converter's name. -/
 structure ProtoInfo where
+  /-- The assumed components: each one's name and syntax. -/
   comps : Array (Name × Syntax)
+  /-- What it builds. -/
   target : Syntax
+  /-- Its corruptible parties: name, whether actively corrupted, and converter. -/
   corrupt : Array (Name × Bool × Name)
   /-- The parties corrupted in their own way, by converter: their `corrupted:` block. -/
   custom : Array (Name × Syntax) := #[]
@@ -32,14 +35,23 @@ initialize protocolExt : Registry ProtoInfo ← mkRegistry fun i =>
 it sits at (as parts, and as positions among the components and their faces), and the face it
 answers. -/
 structure PartyData where
+  /-- The party's name. -/
   name : Name
+  /-- Its converter's name. -/
   cn : Name
+  /-- Its declaration. -/
   decl : Syntax
+  /-- Its state fields. -/
   fields : Array Field
+  /-- Its handlers. -/
   handlers : Array Handler
+  /-- What it says once corrupted, if anything. -/
   corr : Option Syntax
+  /-- The faces it sits at, as parts. -/
   parts : Array (Name × View)
+  /-- Their positions among the components and their faces. -/
   where_ : Array (Nat × Nat)
+  /-- The face it answers. -/
   outer : View
   /-- Whether its converter holds quantum data. -/
   quantum : Bool
@@ -47,13 +59,21 @@ deriving Inhabited
 
 /-- A protocol, as its elaboration left it. -/
 structure ProtocolData where
+  /-- The protocol's name. -/
   N : Name
+  /-- Its model. -/
   M : Term
+  /-- Its namespace. -/
   ns : Name
+  /-- The parties' faces. -/
   parties : Array Face
+  /-- Each assumed component: its name, the resource it is, that resource's items, and its arguments. -/
   refs : Array (Name × Name × Items × Array Syntax × Array Term)
+  /-- The parties. -/
   ps : Array PartyData
+  /-- The honest face of what the protocol builds, as a term. -/
   HT : Term
+  /-- The variable the regrouping of ports binds. -/
   x : Ident
 
 /-- Component `k`'s face `fi`, or (`corr`) its corruption port. -/

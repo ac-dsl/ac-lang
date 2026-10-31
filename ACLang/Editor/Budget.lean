@@ -37,7 +37,7 @@ initialize dischargeExt : Registry Name ← mkRegistry id
 /-- The assumption `n` names, seen from the current namespace: its name, error and resources. -/
 def findAssumption (n : Name) : CoreM (Option (Name × Name × Syntax × Syntax)) := do
   let m := assumptionExt.getState (← getEnv)
-  let rec go : Name → Option (Name × Name × Syntax × Syntax)
+  let rec /-- The innermost namespace, outwards, in which `n` names an assumption. -/ go : Name → Option (Name × Name × Syntax × Syntax)
     | .anonymous => (m.find? n).map (n, ·)
     | ns@(.str p _) | ns@(.num p _) => ((m.find? (ns ++ n)).map (ns ++ n, ·)).orElse fun _ => go p
   return go (← getCurrNamespace)
@@ -163,6 +163,7 @@ def budget (c : Name) : MetaM (Array String) := do
 /-- **`#budget c`**: what the claim `c` trusts, and how much of it is proved. -/
 syntax (name := budgetCmd) "#budget " ident : command
 
+/-- Elaborate `#budget`. -/
 @[command_elab budgetCmd] def elabBudget : CommandElab := fun stx => do
   let st ← liftCoreM <| realizeGlobalConstNoOverload (mkIdent (stx[1]!.getId ++ `statement))
   liftTermElabM <| addConstInfo stx[1]! st

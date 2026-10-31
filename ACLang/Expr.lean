@@ -58,18 +58,23 @@ scoped syntax:max (name := randomStx) "random " term:max : term
 
 /-! ## Lists -/
 
+/-- `xs push x`: the list `xs` with `x` added at its end. -/
 scoped syntax:65 term:65 " push " term:66 : term
 macro_rules | `($xs push $x) => `($xs ++ [$x])
 
+/-- `xs length`: the length of the list. -/
 scoped syntax:max term:max " length" : term
 macro_rules | `($xs length) => `(List.length $xs)
 
+/-- `xs at i`: the element at index `i`. -/
 scoped syntax:70 term:70 " at " term:71 : term
 macro_rules | `($xs at $i) => `(AcSpec.List.at $xs $i)
 
+/-- `xs index x`: the position of `x` in `xs`. -/
 scoped syntax:70 term:70 " index " term:71 : term
 macro_rules | `($xs index $x) => `(List.idxOf $x $xs)
 
+/-- `xs drop k`: `xs` without its first `k` elements. -/
 scoped syntax:70 term:70 " drop " term:71 : term
 macro_rules | `($xs drop $k) => `(List.drop $k $xs)
 
@@ -80,12 +85,16 @@ operand of `and` and `or` — or a parenthesised term, `(m in signed)`. Never a 
 `k in m` would read Lean's own `for x in xs` as one, wherever `AcSpec` is open. -/
 declare_syntax_cat acMem
 
+/-- `k in m`: membership, as a condition. -/
 scoped syntax:50 (name := inStx) term:max " in " term:51 : acMem
+/-- `k not in m`: non-membership, as a condition. -/
 scoped syntax:50 (name := notInStx) term:max " not" " in " term:51 : acMem
 
+/-- `(k in m)`: a membership as a term. -/
 scoped syntax (name := inParenStx) "(" term:max " in " term:51 ")" : term
 macro_rules | `(($k in $m)) => `(AcSpec.Contains.contains $k $m)
 
+/-- `(k not in m)`: a non-membership as a term. -/
 scoped syntax (name := notInParenStx) "(" term:max " not" " in " term:51 ")" : term
 macro_rules | `(($k not in $m)) => `(!(AcSpec.Contains.contains $k $m))
 
@@ -95,12 +104,16 @@ def condToTerm {m : Type → Type} [Monad m] [MonadQuotation m] (c : Syntax) : m
   else if c.isOfKind ``notInStx then `(!(AcSpec.Contains.contains $(⟨c[0]!⟩) $(⟨c[3]!⟩)))
   else return ⟨c⟩
 
+/-- `x is none`: the option is empty. -/
 scoped syntax:50 (name := isNoneStx) term:51 " is" &" none" : term
 macro_rules | `($x is none) => `(Option.isNone $x)
+/-- `x is some`: the option holds a value. -/
 scoped syntax:50 (name := isSomeStx) term:51 " is" &" some" : term
 macro_rules | `($x is some) => `(Option.isSome $x)
+/-- `x is empty`: the list is empty. -/
 scoped syntax:50 (name := isEmptyStx) term:51 " is" &" empty" : term
 macro_rules | `($x is empty) => `(List.isEmpty $x)
+/-- `x is nonempty`: the list is not empty. -/
 scoped syntax:50 (name := isNonemptyStx) term:51 " is" &" nonempty" : term
 macro_rules | `($x is nonempty) => `(!(List.isEmpty $x))
 
@@ -111,19 +124,27 @@ scoped elab "acBool% " t:term : term => do
   if ty.isConstOf ``Bool then return e
   Elab.Term.elabTerm (← `(decide $t)) (some (mkConst ``Bool))
 
+/-- `a and b`: both conditions hold. -/
 scoped syntax:35 (name := andStx) term:36 " and " (atomic(acMem) <|> term:35) : term
+/-- `a or b`: one of the conditions holds. -/
 scoped syntax:30 (name := orStx) term:31 " or " (atomic(acMem) <|> term:30) : term
+/-- `and`, as `&&` of two conditions. -/
 @[macro andStx] def expandAnd : Macro := fun stx => do
   `(acBool% $(⟨stx[0]⟩) && acBool% $(← condToTerm stx[2]))
+/-- `or`, as `||` of two conditions. -/
 @[macro orStx] def expandOr : Macro := fun stx => do
   `(acBool% $(⟨stx[0]⟩) || acBool% $(← condToTerm stx[2]))
+/-- `not a`: the condition does not hold. -/
 scoped syntax:max (name := notStx) "not " term:max : term
 macro_rules | `(not $a) => `(!(acBool% $a))
 
 /-! ## Payloads read without a guard: S9 -/
 
+/-- `x value`: the contents of a `some`; only where a guard established `x is some` (**S9**). -/
 scoped syntax:max (name := valueStx) term:max " value" : term
+/-- `xs head`: the first element; only where a guard established `xs is nonempty` (**S9**). -/
 scoped syntax:max (name := headStx) term:max " head" : term
+/-- `xs tail`: all but the first element; only where a guard established `xs is nonempty` (**S9**). -/
 scoped syntax:max (name := tailStx) term:max " tail" : term
 
 macro_rules

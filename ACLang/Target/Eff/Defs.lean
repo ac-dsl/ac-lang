@@ -120,7 +120,10 @@ instance : Monad (Eff I) where
   pure := pure
   bind := bind
 
-@[simp] theorem pure_bind' (a : α) (f : α → Eff I β) : (pure a : Eff I α) >>= f = f a := rfl
+/-- The constructor is the monad's `pure`: the normal form `simp` works with. -/
+@[simp] theorem pure_eq (b : α) : (Eff.pure b : Eff I α) = Pure.pure b := rfl
+
+@[simp] theorem pure_bind' (a : α) (f : α → Eff I β) : (Pure.pure a : Eff I α) >>= f = f a := rfl
 
 @[simp] theorem draw_bind (X : Type) [Fintype X] [Nonempty X] [CanHold C X]
     (k : X → Eff I α) (f : α → Eff I β) : draw X k >>= f = draw X fun x => k x >>= f := rfl
@@ -178,7 +181,7 @@ def toProg {Γ : List C} {B : C} : Eff I α → (α → Prog I.iface (ctx Γ) B)
         (intro [] Γ (Register.point q))
 
 @[simp] theorem toProg_pure {Γ : List C} {B : C} (a : α) (k : α → Prog I.iface (ctx Γ) B) :
-    toProg (pure a : Eff I α) k = k a := rfl
+    toProg (Pure.pure a : Eff I α) k = k a := rfl
 
 end Eff
 

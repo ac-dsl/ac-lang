@@ -32,10 +32,15 @@ open Lean Meta
 needs. -/
 abbrev Prec := Nat
 
+/-- Binding power of a stack, `α ≫ β`. -/
 def precStack : Prec := 55
+/-- Binding power of an absorption. -/
 def precAbsorb : Prec := 60
+/-- Binding power of a side-by-side composition, `α ‖ β`. -/
 def precPar : Prec := 65
+/-- Binding power of an application. -/
 def precApp : Prec := 90
+/-- Binding power of an atom. -/
 def precMax : Prec := 1024
 
 /-- `f`, parenthesized if it binds looser than `need`. -/

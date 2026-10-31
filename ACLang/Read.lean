@@ -20,16 +20,23 @@ open Lean Elab Command Lean.Parser.Term
 
 /-- A question: `tag payload => reply answer`. -/
 structure Question where
+  /-- The question's tag. -/
   tag : Name
+  /-- Its payload type, if any. -/
   payload : Option Term
+  /-- The reply's tag. -/
   reply : Name
+  /-- Its answer type, if any. -/
   answer : Option Term
+  /-- The syntax it was read from. -/
   ref : Syntax
 deriving Inhabited
 
 /-- A face — a port — and its questions. -/
 structure Face where
+  /-- The face's name. -/
   name : Name
+  /-- Its questions. -/
   questions : Array Question
   /-- The resource whose `F.Tag` its ports are, when it is not the one it is a face of: a system's
   faces are those its protocol builds. -/
@@ -41,26 +48,40 @@ deriving Inhabited
 /-- A state field: a pattern (a name, or a tuple of names), its type, and how it starts — given, or
 drawn. -/
 structure Field where
+  /-- The pattern: a name, or a tuple of names. -/
   pat : Term
+  /-- Its type. -/
   type : Term
+  /-- How it starts: the given value, or the distribution it is drawn from. -/
   init : Term
+  /-- Whether it is drawn, rather than given. -/
   draw : Bool
 
 /-- A rule, at one face. -/
 structure Rule where
+  /-- The rule's name. -/
   name : Name
+  /-- The face it answers at. -/
   face : Name
+  /-- The question it answers. -/
   tag : Name
+  /-- The pattern binding the payload, if any. -/
   pat : Option Term
+  /-- Its `requires` guard, if any. -/
   guard : Option Term
+  /-- Its statements. -/
   body : Array Syntax
+  /-- The syntax it was read from. -/
   ref : Syntax
 deriving Inhabited
 
 /-- A resource, or a converter's or simulator's items: faces, fields, rules and handlers. -/
 structure Items where
+  /-- The faces. -/
   faces : Array Face := #[]
+  /-- The state fields. -/
   fields : Array Field := #[]
+  /-- The rules. -/
   rules : Array Rule := #[]
 deriving Inhabited
 
@@ -87,6 +108,7 @@ def splitDotted (n : Name) : Option (Name × Name) :=
   | [p, t] => some (p, t)
   | _ => none
 
+/-- Read a question from its syntax. -/
 def readQuestion (q : Syntax) : Question :=
   { tag := q[0]!.getId, payload := (optArg q[1]!).map (⟨·⟩), reply := q[3]!.getId,
     answer := (optArg q[4]!).map (⟨·⟩), ref := q }
@@ -184,6 +206,7 @@ partial def synEq (a b : Syntax) : Bool :=
   | .missing, .missing => true
   | _, _ => false
 where
+  /-- `s`, without its parentheses. -/
   unparen (s : Syntax) : Syntax :=
     if s.isOfKind ``Lean.Parser.Term.paren then unparen s[1]! else s
 

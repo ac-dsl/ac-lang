@@ -25,7 +25,7 @@ partial def splitPort (g : MVarId) (fv : FVarId) : TacticM (List MVarId) := do
     | _ => pure [s.mvarId]
 
 /-- Prove `∀ j, …` port by port: split `j` into its cases, then `rfl`. -/
-elab "ports_rfl" : tactic => do
+elab (name := portsRfl) "ports_rfl" : tactic => do
   let (fv, g) ← (← getMainGoal).intro1
   for g in ← splitPort g fv do g.refl
   replaceMainGoal []

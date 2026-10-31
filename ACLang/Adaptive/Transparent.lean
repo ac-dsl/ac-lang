@@ -33,7 +33,7 @@ variable {ok : I.Port → Prop}
 
 @[simp] theorem asksOnly_pure (a : α) : (Pure.pure a : Eff I α).AsksOnly ok := trivial
 
-@[simp] theorem asksOnly_query (i : I.Port) (q : I.Q i) : (Eff.query i q).AsksOnly ok ↔ ok i := by
+theorem asksOnly_query (i : I.Port) (q : I.Q i) : (Eff.query i q).AsksOnly ok ↔ ok i := by
   simp [Eff.query, AsksOnly]
 
 theorem AsksOnly.bind {c : Eff I α} {f : α → Eff I β} (hc : c.AsksOnly ok)
