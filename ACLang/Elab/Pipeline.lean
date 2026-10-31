@@ -243,7 +243,14 @@ def elabClaimPipe (adv : AdvSteps) (stx : Syntax) : CommandElabM Unit := do
     for _ in [0:i] do e ← `(($e).2)
     if i + 1 < hs.size then e ← `(($e).1)
     lets := lets.push (← `(letDecl| $(hs[i].2):ident := $e))
-  let body ← lets.foldrM (fun l b => `(let $l:letDecl; $b)) part.proof
+  -- `c.zeta` first, and the statement's blocker spelled with it: a later `‖`, `^` or `;` refers to
+  -- the claim by this atom, which `sysq` cannot equate with the steps' expansion
+  emit (← `(command| noncomputable def $(mkIdent (N ++ `zeta)) := $(part.zeta)))
+  let proof ← if part.adv.isSome then pure part.proof else
+    `(ACLang.ConstructsAgainst.congr_block $(part.proof)
+        (βR' := AC.Converter.comp $((← part.assumed.blocked).1) $(← refTo (ns ++ N ++ `zeta)))
+        (AC.Converter.Equiv.refl _) (AC.Converter.Equiv.refl _))
+  let body ← lets.foldrM (fun l b => `(let $l:letDecl; $b)) proof
   emit (← `(command|
     /-- The claim's statement: what composing its steps proves. -/
     noncomputable def $(mkIdent (N ++ `statement)) : Prop := ACLang.concl fun $hsV:ident : $conj => $body))
@@ -253,7 +260,6 @@ def elabClaimPipe (adv : AdvSteps) (stx : Syntax) : CommandElabM Unit := do
     /-- **Proved by construction**, from the steps' claims. -/
     theorem $(mkIdent (N ++ `proof)) $hyps* : $(← refTo (ns ++ N ++ `statement)) :=
       (fun $hsV:ident : $conj => $body) $tuple))
-  emit (← `(command| noncomputable def $(mkIdent (N ++ `zeta)) := $(part.zeta)))
   modifyEnv (claimExt.addEntry · (ns ++ N, stx[3]!, tComp,
     if part.written.isSome then .written .anonymous
     else if part.adv.isSome then .adaptive .anonymous else .plain))

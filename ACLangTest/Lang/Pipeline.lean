@@ -68,6 +68,35 @@ example (h₁ : relay_secure.statement M) (h₂ : pass_secure.statement M) :
     many_secure.statement M n :=
   many_secure.proof M n h₁ h₂
 
+/-! A pipeline claim is a step like any other (F3): its statement spells its blocker with the atom
+`c.zeta`, so `‖`, `^` and `;` after it declare, as they do after a plain claim. -/
+
+protocol twice_both := twice_secure || twice_secure
+
+claim twice_both_secure : [ w₁ : WIRE M, w₂ : WIRE M ] -[ twice_both ]-> [ b₁ : BOX M, b₂ : BOX M ]
+
+example (h₁ : relay_secure.statement M) (h₂ : pass_secure.statement M) :
+    twice_both_secure.statement M :=
+  twice_both_secure.proof M (twice_secure.proof M h₁ h₂)
+
+protocol twice_pow := twice_secure ^ n
+
+claim twice_pow_secure : [ ws : [ wire : WIRE M ] ^ n ] -[ twice_pow ]-> bs : [ box : BOX M ] ^ n
+
+protocol passes := pass_secure || pass_secure
+
+claim passes_secure : [ b₁ : BOX M, b₂ : BOX M ] -[ passes ]-> [ c₁ : BOX M, c₂ : BOX M ]
+
+-- `(a ‖ b) ; c`: a `‖` claim followed by a step
+protocol both_then_passes := both_secure ; passes_secure
+
+claim both_then_passes_secure : [ w₁ : WIRE M, w₂ : WIRE M ] -[ both_then_passes ]-> [ c₁ : BOX M, c₂ : BOX M ]
+
+example (h₁ : relay_secure.statement M) (h₂ : pass_secure.statement M) :
+    both_then_passes_secure.statement M :=
+  both_then_passes_secure.proof M (both_secure.proof M h₁) (passes_secure.proof M h₂)
+
+
 end ACLangTest.Protocol
 
 end
