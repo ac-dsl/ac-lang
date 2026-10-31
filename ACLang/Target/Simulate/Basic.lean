@@ -20,11 +20,6 @@ section interp
 
 variable {I M : CIface C} {T : List (RegTy C)} {α β : Type} (h : CIface.Handler I M T)
 
-theorem Eff.interp_query (i : M.Port) (q : M.Q i) (s : Vals T) :
-    (Eff.query i q).interp h s = h i q s := by
-  simp only [Eff.query, Eff.interp]
-  exact bind_pure _
-
 @[simp] theorem Eff.interp_bind (c : Eff M α) (g : α → Eff M β) (s : Vals T) :
     (c >>= g).interp h s = c.interp h s >>= fun r => (g r.1).interp h r.2 := by
   induction c generalizing s with

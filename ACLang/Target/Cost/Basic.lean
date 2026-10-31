@@ -40,10 +40,6 @@ theorem errBound_absorb {ε : Err P} {f : M.Budget → ℝ} (h : ErrBound M ε f
     ErrBound M (fun D => ε (α.comp D)) fun b => f (t b) :=
   fun b D hD => h _ _ (hα D b hD)
 
-theorem errBound_mono {ε : Err P} {f g : M.Budget → ℝ} (h : ErrBound M ε f) (hfg : ∀ b, f b ≤ g b) :
-    ErrBound M ε g :=
-  fun b D hD => (h b D hD).trans (hfg b)
-
 /-- In the trivial model, every converter costs nothing. -/
 theorem overhead_trivial (α : Converter P Q) : Overhead CostModel.trivial α fun b => b :=
   fun _ _ _ => True.intro

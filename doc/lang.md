@@ -966,7 +966,7 @@ structure Simulation (h : CIface.Handler I O Ts) (i₀ : Eff (CIface.empty (C :=
 theorem Simulation.equiv (s : Simulation h i₀ h₁ i₁ h₂ i₂) :
     h.conv i₀ ≈ (h₁.conv i₁).comp (h₂.conv i₂) := ⋯
 ```
-<sub>`ACLang.Simulation.equiv` — ACLang/Target/Simulate/Basic.lean:253</sub>
+<sub>`ACLang.Simulation.equiv` — ACLang/Target/Simulate/Basic.lean:248</sub>
 
 Lemmas the language does not need for itself are in `ac-helpers`; what classical code means in a
 given model is the model's package's business (`ac-classical`: in the classical model a handler's
@@ -1168,7 +1168,7 @@ theorem constructs_within (h : Constructs R π F βR βF σ εa εs) (ha : ErrBo
     (hs : ErrBound M εs fs) (b : M.Budget) :
     ConstructsAgainst (M.cls b) (M.cls b) R π F βR βF σ (fun _ => fa b) (fun _ => fs b) := ⋯
 ```
-<sub>`ACLang.constructs_within` — ACLang/Target/Cost/Basic.lean:104</sub>
+<sub>`ACLang.constructs_within` — ACLang/Target/Cost/Basic.lean:100</sub>
 
 The bounds `fa`, `fs` are read off the claim's errors term by term, by lemmas proved once about
 `ErrBound`, a bound on an error within the budgets — arithmetic, never itself a security statement:
@@ -1203,7 +1203,7 @@ theorem errBound_powErrS {εs : Err (HY ⊕ᵢ EX)} {f : M.Budget → ℝ} (h : 
     ∀ n, ErrBound M (powErrS X Y π σ εs n) (powBound f t₁ t₂ n)
   ⋯
 ```
-<sub>`ACLang.errBound_powErrS` — ACLang/Target/Cost/Basic.lean:56</sub>
+<sub>`ACLang.errBound_powErrS` — ACLang/Target/Cost/Basic.lean:52</sub>
 
 An assumption's bound is a discharge, stated in the core's terms and read through
 `secure_id_iff`; an adaptive claim's strength is an `AC.AdvConstructsAgainst`
@@ -1216,7 +1216,7 @@ simulate, exactly when every distinguisher of `𝒟` tells them apart within `ε
 theorem secure_id_iff {𝒟 : Set (Distinguisher (H ⊕ᵢ E))} {ε : Err (H ⊕ᵢ E)} :
     Secure 𝒟 X (Converter.id H) Y (Converter.id E) ε ↔ ∀ D ∈ 𝒟, dist D X Y ≤ ε D := ⋯
 ```
-<sub>`ACLang.secure_id_iff` — ACLang/Target/Cost/Basic.lean:74</sub>
+<sub>`ACLang.secure_id_iff` — ACLang/Target/Cost/Basic.lean:70</sub>
 
 **ac-lang owns this algebra and its display; a model package owns its cost models and its bounds.**
 Time cannot be defined here: the morphisms a program is glued from are semantic and carry no cost.
