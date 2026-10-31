@@ -58,10 +58,14 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
 ## Pending in ac-lang
 
 **Proofs** (fast-proofs follow-ups; nothing beyond the pad is measured yet):
-- **Scaling.** The coupling's equations multiply by the state cases the code inspects, and the rest
-  of the cost is defeq checks through the fused handler's composite relabellings (`Sum.casesOn`,
-  `List.rec` on `Vals (T₂ ++ T₁)`, `Relabel.f`): normalise relabellings to flat functions when fusing,
-  compute each world's ports once for both equation sets; benchmark a larger world.
+- **Scaling** (measured 2026-10-31, `plans/cheap-proofs.md`, guide `../ac-helpers/doc/proving.md`).
+  Landed: `split_state` searches each subterm once, `couple_inv` computes the step once, `fuse_q`
+  abstracts the nested proofs of its line (24M-node tree -> 270k at 8 keys). What is left: the type-level
+  reduction through the nest of `Interface.sum` that a flat `assumes` list builds (`nestR`, `Elab/Claim.lean`):
+  a protocol over k resources pays ~k² (8 keys: 258k as 8 resources, 22k as one). No example needs it
+  (the pad, `sig_scheme`, `authenticate` assume two); a wide step is cheapest *split* into binary claims
+  composed by `‖`/`;` (8 keys: ~38k), or written as one resource. A balanced nest would need `assumes` bundle
+  syntax and is untested.
 - **Coverage.** Fusion handles classical components (stacks, `par`, `pair`, relays, simulators against
   blockers). Untested or unsupported: quantum components, hand-written converters in a world,
   adaptive claims, `s ^ n`. `by_coupling` is for error-`0` claims in the classical model with a
@@ -83,9 +87,11 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
 **From ac-schnorr** (`../ac-schnorr/AGENTS.md`, open findings):
 - **F2**: where a `scheme` is in use (or a section variable has a parameter's name), a reference
   supplies a parameter named like it twice (`RO (D R : Type)`, `CHANNEL (M : Type)`, `BOX T`).
-- **F3**: `c || c` and `c ^ t` over a *pipeline* claim fail in the generated proof: at `‖` the
-  composite blockers do not close by `sysq`; at `^`, `pow_comp` needs the sealed composite blocker
-  (`c.zeta`) unfolded.
+- **F3 (fixed 2026-10-31)**: a pipeline claim's statement spelled its blocker as the steps' expansion,
+  so `‖`, `^` and `;` after it could not match `c.zeta`; `elabClaimPipe` now defines `c.zeta` first and
+  restates the proof's blocker with it (`congr_block`), as plain claims already had. `(a ‖ b) ; c` and
+  `‖`/`^` over a pipeline claim declare (`ac-classical/ACClassicalTest/Bench/E/E2b.lean`: the 8-key sum as
+  a tree of binary claims).
 - **F6**: generated pipeline proofs take the setting's unused instances (`unusedSectionVars`).
 - **F8**: a discharge whose instance argument the claim's context cannot supply is accepted with the
   instance a metavariable, the figure silently "not a number". Reject it, or owe it by name.
@@ -136,3 +142,4 @@ A model package (ac-classical, ac-quantum, …) must provide:
 `doc/lang.md`; it exits non-zero on failure), then `../ac-core/scripts/stack.sh` for everything
 downstream. Editor output is frozen with `#guard_msgs` in
 `ACLangTest/Lang/Editor.lean`; `#print axioms` on generated theorems should show the standard three.
+Build only through `build.sh` (diagnostics only, at most 80 lines): never raw `lake build`, whose full log floods the context. A one-file check (`lake env lean F.lean`) goes through `2>&1 | head -40`.
