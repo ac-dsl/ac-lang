@@ -93,8 +93,11 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
   `‖`/`^` over a pipeline claim declare (`ACLangTest/Lang/Pipeline.lean`; the 8-key sum as a tree of
   binary claims costs ~38k, `plans/cheap-proofs.md`).
 - **F6**: generated pipeline proofs take the setting's unused instances (`unusedSectionVars`).
-- **F8**: a discharge whose instance argument the claim's context cannot supply is accepted with the
-  instance a metavariable, the figure silently "not a number". Reject it, or owe it by name.
+- **F8 (fixed 2026-11-02)**: a discharge whose instance argument the claim's context cannot supply was set
+  aside without a word, leaving an owed bound and "not a number". `#strength` now says which discharge was
+  set aside and what it lacked (`note  discharge d not used: the claim provides no instance …`), and a
+  discharge that leaves a type or an instance undetermined is rejected the same way
+  (`ACLangTest/Lang/Discharge.lean`).
 - **F9** (cosmetic): `bitsOf` rounds the exponent but floors the bits ("2^-79 (78 bits)").
 
 ## Requirements on model packages

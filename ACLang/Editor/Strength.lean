@@ -203,14 +203,38 @@ def synthInsts (xs : Array Expr) (bis : Array BinderInfo) : MetaM Bool := do
       unless ← isDefEq x i do return false
   return true
 
-/-- **Apply `thm` to `goal`**: its conclusion unified with `goal`, its instances synthesized. The
-proof, and the hypotheses left: metavariables, for the caller to fill. -/
-def applyThm (thm : Name) (goal : Expr) : MetaM (Option (Expr × Array Expr)) := do
+/-- The first instance argument that cannot be found. -/
+def missingInst (xs : Array Expr) (bis : Array BinderInfo) : MetaM (Option Expr) := do
+  for x in xs, bi in bis do
+    if bi.isInstImplicit && !(← x.mvarId!.isAssigned) then
+      match ← synthInstance? (← inferType x) with
+      | some i => unless ← isDefEq x i do return some (← instantiateMVars (← inferType x))
+      | none => return some (← instantiateMVars (← inferType x))
+  return none
+
+/-- What applying a theorem to a goal came to. -/
+inductive Applied where
+  /-- Its proof, and the hypotheses left: metavariables, for the caller to fill. -/
+  | ok (proof : Expr) (left : Array Expr)
+  /-- Its conclusion is not the goal. -/
+  | noMatch
+  /-- Its conclusion is the goal, but this instance cannot be found where the goal is. -/
+  | noInstance (ty : Expr)
+
+/-- **Apply `thm` to `goal`**: its conclusion unified with `goal`, its instances synthesized; what is
+left is hypotheses, or `thm` does not apply and the result says why. -/
+def applyThmWhy (thm : Name) (goal : Expr) : MetaM Applied := do
   let c ← mkConstWithFreshMVarLevels thm
   let (xs, bis, concl) ← forallMetaTelescope (← inferType c)
-  unless ← isDefEq concl goal do return none
-  unless ← synthInsts xs bis do return none
-  return some (mkAppN c xs, ← xs.filterM fun x => return !(← x.mvarId!.isAssigned))
+  unless ← isDefEq concl goal do return .noMatch
+  if let some ty ← missingInst xs bis then return .noInstance ty
+  return .ok (mkAppN c xs) (← xs.filterM fun x => return !(← x.mvarId!.isAssigned))
+
+/-- **Apply `thm` to `goal`**: the proof, and the hypotheses left, for the caller to fill. -/
+def applyThm (thm : Name) (goal : Expr) : MetaM (Option (Expr × Array Expr)) := do
+  match ← applyThmWhy thm goal with
+  | .ok p left => return some (p, left)
+  | _ => return none
 
 /-- `thm` applied to `args`, its explicit arguments in order; the rest found by unification. Unlike
 `mkAppM`, in the current metavariable context, so that what is owed may be assigned later. -/
@@ -267,13 +291,24 @@ partial def findFact (goal : Expr) (depth : Nat := 16) : MetaM (Option (Expr × 
   -- a proof about the definition's body is one about the definition, sealed or not
   return some (← mkExpectedTypeHint q goal, more)
 
-/-- Obligations: what nothing provides, as metavariables. -/
-abbrev WalkM := StateRefT (Array Expr) MetaM
+/-- What a walk found: obligations, what nothing provides, as metavariables; and notes, why a
+candidate was set aside (a discharge that needs an instance the claim does not have). -/
+structure Walk where
+  /-- What is owed. -/
+  owed : Array Expr := #[]
+  /-- Why something that could have provided it did not. -/
+  notes : Array String := #[]
+
+/-- A walk over an error: what it finds accumulates in `Walk`. -/
+abbrev WalkM := StateRefT Walk MetaM
+
+/-- More is owed. -/
+def addOwed (es : Array Expr) : WalkM Unit := modify fun s => { s with owed := s.owed ++ es }
 
 /-- An obligation of type `ty`. -/
 def obligation (ty : Expr) (n : Name) : WalkM Expr := do
   let m ← mkFreshExprMVar ty (userName := n)
-  modify (·.push m)
+  addOwed #[m]
   return m
 
 /-- `ErrBound M ε ?f`, `?f` fresh. -/
@@ -285,7 +320,7 @@ def overheadOf (M α : Expr) : WalkM Expr := do
   let B ← budgetOf M
   let goal ← mkAppHere ``ACLang.Overhead #[M, α, ← mkFreshExprMVar (← mkArrow B B) (userName := `t)]
   if let some (p, left) ← findFact goal then
-    modify (· ++ left)
+    addOwed left
     return p
   obligation goal `overhead
 
@@ -299,25 +334,43 @@ def absorbedInto (D body : Expr) : Option Expr :=
 
 /-- **An assumption's bound, from its discharges**: `goal` is `ErrBound M (eps …) ?f`, proved from a
 discharge `∀ b, Secure (M.cls b) X id Y id (fun _ => f b)` — those stated in `M` first — or from one
-against every distinguisher. The proof, and what the discharge assumes. -/
-def discharged (goal head : Expr) : MetaM (Option (Expr × Array Expr)) := do
+against every distinguisher. The proof, and what the discharge assumes. A discharge that has the right
+conclusion but cannot be used, because the claim does not provide an instance it needs or because it
+leaves a type or an instance undetermined, is set aside with a note saying why: the bound is then owed,
+and the report does not leave the reader wondering why a discharge in scope was not used. -/
+def discharged (goal head : Expr) : WalkM (Option (Expr × Array Expr)) := do
   let some eps := head.getAppFn.constName? | return none
   let env ← getEnv
   let some (a, _) := (assumptionExt.getState env).toList.find? (·.2.1 == eps) | return none
   let thms := (dischargeExt.getState env).toList.filterMap fun (t, a') => if a' == a then some t else none
   for lem in [``ACLang.errBound_of_secure, ``ACLang.errBound_of_secure_univ] do
     for thm in thms do
-      let r? ← commitWhenSome? do
+      let why ← IO.mkRef (none : Option String)
+      let r? ← (commitWhenSome? do
         -- `eps` is the distance between its resources: seen through its definition
         let some (p, hs) ← withTransparency .all (applyThm lem goal) | return none
         let some h := hs.back? | return none
         let some (q, left) ← forallTelescope (← instantiateMVars (← inferType h)) fun bs body => do
-            let some (q, left) ← applyThm thm body | return none
-            return some (← mkLambdaFVars bs q, left)
+            match ← applyThmWhy thm body with
+            | .noMatch => return none
+            | .noInstance ty =>
+              why.set (some s!"the claim provides no instance `{← ppExpr ty}`")
+              return none
+            | .ok q left =>
+              -- what is left must be a hypothesis; a type or an instance left open is not owed, it is
+              -- undetermined, and a figure built on it would silently be "not a number"
+              for x in left do
+                let ty ← instantiateMVars (← inferType x)
+                unless ← isProp ty do
+                  why.set (some s!"it leaves `{← ppExpr ty}` undetermined")
+                  return none
+              return some (← mkLambdaFVars bs q, left)
           | return none
         unless ← isDefEq h q do return none
-        return some (← mkExpectedTypeHint p goal, left)
+        return some (← mkExpectedTypeHint p goal, left) : MetaM (Option (Expr × Array Expr)))
       if r?.isSome then return r?
+      if let some w ← why.get then
+        modify fun s => { s with notes := s.notes.push s!"discharge {thm} not used: {w}" }
   return none
 
 mutual
@@ -327,7 +380,7 @@ partial def fill (M h : Expr) : WalkM Unit := do
   let ty ← instantiateMVars (← inferType h)
   if ty.isAppOf ``ACLang.ErrBound then
     let p ← walk M ty.appFn!.appArg!
-    unless ← isDefEq h p do modify (·.push h)
+    unless ← isDefEq h p do addOwed #[h]
   else
     -- a family of overheads, one per number of copies
     let r? ← forallTelescope ty fun ns body => do
@@ -335,8 +388,8 @@ partial def fill (M h : Expr) : WalkM Unit := do
       let some (p, left) ← findFact body | return none
       return some (← mkLambdaFVars ns p, left)
     match r? with
-    | some (p, left) => if ← isDefEq h p then modify (· ++ left) else modify (·.push h)
-    | none => modify (·.push h)
+    | some (p, left) => if ← isDefEq h p then addOwed left else addOwed #[h]
+    | none => addOwed #[h]
 
 /-- **A proof of `ErrBound M ε f`**, for the `f` the error's terms compose to. -/
 partial def walk (M ε : Expr) : WalkM Expr := do
@@ -370,8 +423,8 @@ partial def walk (M ε : Expr) : WalkM Expr := do
       if head.isAppOf ``AC.powErrS then return ← lemma_ ``ACLang.errBound_powErrS (← boundGoal M head)
       -- an assumption's error: its discharges
       let goal ← boundGoal M head
-      if let some (p, left) ← (discharged goal head : MetaM _) then
-        modify (· ++ left)
+      if let some (p, left) ← discharged goal head then
+        addOwed left
         return p
       return ← obligation goal `bound
     owe
@@ -552,10 +605,15 @@ def atHonest {α : Type} (ea es : Expr) (adaptive : Bool)
   withLocalDeclD n d fun X => k (mkApp ea X).headBeta (mkApp es X).headBeta (some X)
 
 /-- Both errors bounded: proofs of `ErrBound M ea fa`, `ErrBound M es fs`, and what is owed. -/
+def boundsNoted (M ea es : Expr) : TermElabM ((Expr × Expr) × Array Expr × Array String) := do
+  let (r, st) ← (do return (← walk M ea, ← walk M es) : WalkM _).run {}
+  nameOwed st.owed
+  return (r, st.owed, st.notes.toList.eraseDups.toArray)
+
+/-- Both errors bounded: proofs, and what is owed. -/
 def bounds (M ea es : Expr) : TermElabM ((Expr × Expr) × Array Expr) := do
-  let r ← (do return (← walk M ea, ← walk M es) : WalkM _).run #[]
-  nameOwed r.2
-  return r
+  let (r, owed, _) ← boundsNoted M ea es
+  return (r, owed)
 
 /-- Is the claim `c` adaptive? -/
 def isAdaptive (c : Name) (xs : Array Expr) : MetaM Bool :=
@@ -577,7 +635,7 @@ def strengthLines (c : Name) (M? : Option Term) (at_ : Array (Name × Term) := #
       let mut out := #[]
       for Mr in Ms do
         let M ← Mr.get es
-        let ((pa, ps), owed) ← bounds M ea es
+        let ((pa, ps), owed, notes) ← boundsNoted M ea es
         let ok ← try withTransparency .all (do check pa; check ps); pure true catch _ => pure false
         let (fa, fs) := (← boundOf pa, ← boundOf ps)
         let pre ← match X? with
@@ -590,6 +648,7 @@ def strengthLines (c : Name) (M? : Option Term) (at_ : Array (Name × Term) := #
         unless ok do out := out.push "    (the bound did not check: report this)"
         for o in owed do
           out := out.push s!"    owed          {← ppExpr o} : {← ppExpr (← instantiateMVars (← inferType o))}"
+        for n in notes do out := out.push s!"    note          {n}"
         unless at_.isEmpty do
           let mut (va, vs) := (fa, fs)
           let mut fixed := #[]
