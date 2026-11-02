@@ -65,7 +65,8 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
   a protocol over k resources pays ~k² (8 keys: 258k as 8 resources, 22k as one). No example needs it
   (the pad, `sig_scheme`, `authenticate` assume two); a wide step is cheapest *split* into binary claims
   composed by `‖`/`;` (8 keys: ~38k), or written as one resource. A balanced nest was priced by hand
-  (2026-11-02, `plans/cheap-proofs.md` C0): -24% at 8 pieces, -43% at 16; not worth the elaborator change.
+  (2026-11-02, `plans/cheap-proofs.md` C0): -24% at 8 pieces, -43% at 16, -59% at 32 (64 right-nested does not finish); not worth the elaborator
+  change at realistic widths. Full table: `plans/cheap-proofs.md`, C0. Reopen only for worlds of 32+ resources.
 - **Coverage** (probed 2026-11-02; manual §9). Fusion and `by_coupling` handle classical components (stacks,
   `par`, `pair`, relays, simulators against blockers, a stateful ideal blocker by `blocker f`). Pipeline (`;`,
   `‖`, `^`) claims are proved by `c.proof`, not by `by_coupling`; adaptive claims are refused by name
