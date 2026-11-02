@@ -339,7 +339,21 @@ lemmas: **135k -> 85k**, the author's preparation bullet becoming `rintro _ x hx
 (ac-classical `couple_inv`, ac-schnorr `Authenticate.lean`). H5 above was right that the cost is not
 mathematics; the 50k was default `simp` on the nest of fused code. Gate (<= 110k) met.
 
-## Appendix: the first benchmark (P0, 2026-10-30, before any change)
+## C0 (2026-11-02): balanced `assumes` nest, measured by hand: gate not met
+
+Before touching the elaborator (`injTerm`, layouts and `Lay.relabel` all assume the right nest), the
+hypothesis was priced on the resources alone, no protocol: `n` copies of a one-field resource paired
+right-nested versus balanced, `fuse_q` on the pair (ac-helpers, heartbeats):
+
+| n | 2 | 4 | 8 | 16 |
+|---|---|---|---|---|
+| right-nested | 3.0k | 9.9k | 34.9k | 143.7k |
+| balanced | 2.8k | 9.1k | 26.5k | 82.5k |
+
+Both grow faster than linearly; balancing saves 24% at 8 and 43% at 16, not the 65% (87k -> 30k) the gate
+asked for. Depth is a second-order cost; the first is the count of pieces the fold absorbs. Dropped
+(branch deleted, nothing changed). A wide step stays cheapest as binary claims composed by `‖`/`;`, or as one resource.
+ (P0, 2026-10-30, before any change)
 
 Heartbeats, default limit 200000. Suite: scaffolding in ac-classical (`by_coupling` lives there).
 
