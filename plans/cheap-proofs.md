@@ -330,6 +330,15 @@ Open: the type-level cost of a flat `assumes` list (I4, not pursued); fusion's r
 `init_inv`'s default `simp` in ac-schnorr (mathematics); the unexplained gap between the toy and the real
 world's `init_inv`.
 
+## Round 2 (2026-11-02): `init_inv` was the tactic's `simp`
+
+Sorrying each author bullet of `auth_avail_world` (135k) showed the bullets cost ~40k and the setup ~87k; with
+`all_goals sorry` and `couple_inv`'s `init` as `simp only` the setup fell to 35k. The preparation goals are
+now computed by `fused_simp` with `PMF.mem_support_{bind_iff,pure_iff,uniformOfFintype}` and the binder
+lemmas: **135k -> 85k**, the author's preparation bullet becoming `rintro _ x hx rfl; simp [keygen] at hx; ...`
+(ac-classical `couple_inv`, ac-schnorr `Authenticate.lean`). H5 above was right that the cost is not
+mathematics; the 50k was default `simp` on the nest of fused code. Gate (<= 110k) met.
+
 ## Appendix: the first benchmark (P0, 2026-10-30, before any change)
 
 Heartbeats, default limit 200000. Suite: scaffolding in ac-classical (`by_coupling` lives there).
