@@ -66,11 +66,12 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
   (the pad, `sig_scheme`, `authenticate` assume two); a wide step is cheapest *split* into binary claims
   composed by `‖`/`;` (8 keys: ~38k), or written as one resource. A balanced nest would need `assumes` bundle
   syntax and is untested.
-- **Coverage.** Fusion handles classical components (stacks, `par`, `pair`, relays, simulators against
-  blockers). Untested or unsupported: quantum components, hand-written converters in a world,
-  adaptive claims, `s ^ n`. `by_coupling` is for error-`0` claims in the classical model with a
-  stateless ideal blocker; computational claims need game hops (ac-schnorr's `sig_scheme_secure`,
-  `authenticate_secure` are the next tests, `../ac-schnorr/AGENTS.md`).
+- **Coverage** (probed 2026-11-02; manual §9). Fusion and `by_coupling` handle classical components (stacks,
+  `par`, `pair`, relays, simulators against blockers, a stateful ideal blocker by `blocker f`). Pipeline (`;`,
+  `‖`, `^`) claims are proved by `c.proof`, not by `by_coupling`; adaptive claims are refused by name
+  (`ACClassicalTest/Coupling.lean`). Unsupported or untested: quantum components and hand-written converters in a
+  world (`fuse_q` "fold did not finish"; to be probed in ACHelpersTest). Error-`0` claims only;
+  computational claims need game hops (ac-schnorr's `sig_scheme_secure`, `authenticate_secure`).
 - **Lazy certificates and folds** (`N.asks` at first use): deferred, compile time only; ac-classical
   uses `N.askCode`.
 
@@ -103,7 +104,10 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
   set aside and what it lacked (`note  discharge d not used: the claim provides no instance …`), and a
   discharge that leaves a type or an instance undetermined is rejected the same way
   (`ACLangTest/Lang/Discharge.lean`).
-- **F9** (cosmetic): `bitsOf` rounds the exponent but floors the bits ("2^-79 (78 bits)").
+- **F15** (fixed 2026-11-02): `/-- … -/ resource …` (three forms) and `/-- … -/ strength c in M` take a docstring: separate
+  syntaxes with `docComment` in front that re-kind the node and run the command's own elaborator
+  (`documented`, `ACLangTest/Lang/Docs.lean`), so `stx[i]` indices do not shift.
+- **F9** (fixed 2026-11-02): `bitsOf` takes the whole bits of the exponent as printed ("2^-79 (79 bits)").
 
 ## Requirements on model packages
 

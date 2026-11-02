@@ -17,4 +17,5 @@ import ACLangTest.Lang.Meaning
 import ACLangTest.Lang.Editor
 import ACLangTest.Lang.Conjecture
 import ACLangTest.Lang.Discharge
+import ACLangTest.Lang.Docs
 import ACLangTest.Lang.Names

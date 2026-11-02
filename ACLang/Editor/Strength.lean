@@ -509,13 +509,13 @@ def fmt2 (x : Float) : String :=
   if n % 100 == 0 then toString (n / 100) else
     s!"{n / 100}.{if n % 100 < 10 then "0" else ""}{n % 100}"
 
-/-- A bound, in bits. -/
+/-- A bound, in bits: the whole bits of the exponent as printed, so `2^-79` is 79 bits. -/
 def bitsOf (x : Float) : String :=
   if x ≤ 0 then "0: perfect"
   else if x ≥ 1 then s!"{fmt2 x}: no security"
   else
     let k := -Float.log2 x
-    s!"2^-{fmt2 k} ({k.floor.toUInt64} bits)"
+    s!"2^-{fmt2 k} ({((k * 100).round / 100).floor.toUInt64} bits)"
 
 
 /-! ## A claim's statement and proof -/
@@ -824,5 +824,14 @@ scoped syntax (name := acStrength) kwStrength ident " in " term : command
   let st ← liftCoreM <| realizeGlobalConstNoOverload (mkIdent (stx[1]!.getId ++ `statement))
   liftTermElabM <| addConstInfo stx[1]! st
   liftTermElabM <| declareStrength st.getPrefix ⟨stx[3]!⟩
+
+/-- `/-- … -/ strength c in M`: documents `c.strength`. -/
+scoped syntax (name := docStrength) docComment kwStrength ident " in " term : command
+
+/-- Elaborate `/-- … -/ strength c in M`. -/
+@[command_elab docStrength] def elabDocStrength : CommandElab := fun stx => do
+  elabStrengthDecl (.node stx.getHeadInfo ``acStrength stx.getArgs[1:].toArray)
+  let st ← liftCoreM <| realizeGlobalConstNoOverload (mkIdent (stx[2]!.getId ++ `strength))
+  liftTermElabM <| addDocString st mkNullNode (TSyntax.mk stx[0])
 
 end AcSpec

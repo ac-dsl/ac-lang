@@ -120,6 +120,14 @@ scoped syntax (name := acResource)
 scoped syntax (name := acResourceWith) kwResource ident " := " ident " with" many1Indent(acItem) :
   command
 
+/-- A docstring before a `resource` command: `/-- … -/ resource N where …` documents `N`. The same
+syntax with `docComment` in front, so the commands' own node indices do not shift. -/
+scoped syntax (name := docResource) docComment kwResource ident (ppSpace bracketedBinder)* " where"
+  many1Indent(acItem) : command
+/-- `/-- … -/ resource N := M with …`. -/
+scoped syntax (name := docResourceWith) docComment kwResource ident " := " ident " with"
+  many1Indent(acItem) : command
+
 /-! ## Resource expressions -/
 
 /-- A component of a bundle, `name : Resource args`. -/
@@ -140,6 +148,8 @@ scoped syntax (name := single) term : acRes
 
 /-- **`resource N := π on [ … ]`**: a system, the protocol `π` run on what it assumes. -/
 scoped syntax (name := acSystem) kwResource ident " := " ident &" on " acRes : command
+/-- `/-- … -/ resource N := π on [ … ]`. -/
+scoped syntax (name := docSystem) docComment kwResource ident " := " ident &" on " acRes : command
 
 /-! ## Schemes -/
 

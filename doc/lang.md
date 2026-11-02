@@ -972,6 +972,21 @@ Lemmas the language does not need for itself are in `ac-helpers`; what classical
 given model is the model's package's business (`ac-classical`: in the classical model a handler's
 step is the `PMF` computation its code describes).
 
+**What proves what.** `by_coupling` is for a claim whose protocol has code of its own, against a plain
+adversary, in the classical model. Everything else is composed from such claims, never fused:
+
+| the claim | its proof |
+|---|---|
+| a protocol with code, classical | `by_coupling` (a stateful ideal blocker: `blocker f`) |
+| a pipeline `c₁ ; c₂`, `c₁ ‖ c₂`, `c ^ n` | `c.proof h₁ h₂ …` from the proofs of its steps (a step's proof is taken verbatim) |
+| an adaptive claim (corruption) | by hand: `by_coupling` refuses it by name |
+| quantum components, a hand-written converter in a world | not covered by fusion; prove on the core |
+
+**Keep a step narrow.** The cost of fusing a world grows with the nest of resources an `assumes` list
+builds, not with the code: eight keys in one step cost about 87k heartbeats, the same eight split into
+binary claims and composed by `‖` and `;` about 38k, one flat resource 7k. Prefer binary steps. The
+measured techniques, by shape of statement, are in `ac-helpers/doc/proving.md`.
+
 ---
 
 ## §10 The editor
@@ -1065,7 +1080,7 @@ info: budget of ring_eps
 #guard_msgs in
 #budget ring_eps
 ```
-<sub>ACLangTest/Lang/Editor.lean:267</sub>
+<sub>ACLangTest/Lang/Editor.lean:273</sub>
 
 **What a resource reveals: `#leakage R`.** A syntactic dataflow pass over the rules: per question,
 the fields its answer reveals by value, those its rules' guards read — which an answer reveals by
@@ -1268,7 +1283,13 @@ info: strength of ring_eps
 #guard_msgs in
 #strength ring_eps in queries
 
+/-- The ring claim, in queries. -/
 strength ring_eps in queries
+
+/-- info: some (The ring claim, in queries.) -/
+#guard_msgs in
+#eval show Lean.Elab.Command.CommandElabM _ from do
+  Lean.logInfo m!"{(← Lean.findDocString? (← Lean.getEnv) ``ring_eps.strength).map (·.trimAscii.toString)}"
 
 /--
 info: ACLangTest.Editor.ring_eps.strength (claim : ring_eps.statement) (f_eps : queries.Budget → ℝ)
@@ -1321,7 +1342,7 @@ info: strength of thrice_secure
 
 strength thrice_secure in queries
 ```
-<sub>ACLangTest/Lang/Editor.lean:307</sub>
+<sub>ACLangTest/Lang/Editor.lean:313</sub>
 
 **Bits under a conjecture.** A cost model that cannot measure time — none can, of a Lean function —
 has no true bound below `1` on a computational assumption: a distinguisher computes a discrete

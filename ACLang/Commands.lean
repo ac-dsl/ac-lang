@@ -117,6 +117,17 @@ def claimPanel (stx : Syntax) : CommandElabM Report := do
 /-- Elaborate `resource N := M with …`. -/
 @[command_elab acResourceWith] def elabResourceWithCmd : CommandElab :=
   declaration elabResourceWith resourcePanel
+/-- Run the elaborator of the command `kind` on a documented command's remaining arguments, then attach the
+docstring to the declaration it names. -/
+def documented (kind : SyntaxNodeKind) (run : CommandElab) : CommandElab := fun stx => do
+  run (.node stx.getHeadInfo kind stx.getArgs[1:].toArray)
+  let n := (← getCurrNamespace) ++ stx[2].getId
+  liftTermElabM <| addDocString n mkNullNode (TSyntax.mk stx[0])
+/-- Elaborate `/-- … -/ resource N … where …`. -/
+@[command_elab docResource] def elabDocResource : CommandElab := documented ``acResource elabResourceCmd
+/-- Elaborate `/-- … -/ resource N := M with …`. -/
+@[command_elab docResourceWith] def elabDocResourceWith : CommandElab :=
+  documented ``acResourceWith elabResourceWithCmd
 /-- Elaborate `scheme S where …`. -/
 @[command_elab acScheme] def elabSchemeCmd : CommandElab := declaration elabScheme (plainReport "scheme" [])
 /-- Elaborate `scheme S`, bringing a declared scheme into scope. -/
@@ -124,6 +135,8 @@ def claimPanel (stx : Syntax) : CommandElabM Report := do
 /-- Elaborate `resource N := π on [ … ]`. -/
 @[command_elab acSystem] def elabSystemCmd : CommandElab :=
   declaration elabSystem (plainReport "resource" ["resource"])
+/-- Elaborate `/-- … -/ resource N := π on [ … ]`. -/
+@[command_elab docSystem] def elabDocSystem : CommandElab := documented ``acSystem elabSystemCmd
 /-- Elaborate `protocol π where …`. -/
 @[command_elab acProtocol] def elabProtocolCmd : CommandElab :=
   declaration (fun stx => do genCorruptible (← elabProtocol stx))

@@ -232,7 +232,13 @@ info: strength of ring_eps
 #guard_msgs in
 #strength ring_eps in queries
 
+/-- The ring claim, in queries. -/
 strength ring_eps in queries
+
+/-- info: some (The ring claim, in queries.) -/
+#guard_msgs in
+#eval show Lean.Elab.Command.CommandElabM _ from do
+  Lean.logInfo m!"{(← Lean.findDocString? (← Lean.getEnv) ``ring_eps.strength).map (·.trimAscii.toString)}"
 
 /--
 info: ACLangTest.Editor.ring_eps.strength (claim : ring_eps.statement) (f_eps : queries.Budget → ℝ)
