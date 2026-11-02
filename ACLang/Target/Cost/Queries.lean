@@ -8,7 +8,7 @@ question it answers (`α.AsksPer k`) turns a distinguisher asking `q` into one a
 (`overhead_asks`): its programs are substituted for the distinguisher's questions.
 
 Relays, `id` and passing a port through ask one question per question; converters stacked multiply,
-side by side take the larger; a world absorbed asks nothing of its own. A classical converter asks
+side by side take the larger (exactly: a question on one half is answered by that half alone); a world absorbed asks nothing of its own. A classical converter asks
 what its code asks (`CIface.Handler.conv_asksPer`).
 
 The count is of every question, at every port. Concrete bounds often count one kind — hash queries,
@@ -96,6 +96,42 @@ theorem asks_subst {T : C} {σ : ∀ j, Prog P (Q.In j ⊗ T) (Q.Out j ⊗ T)} {
       simp [Nat.mul_succ, Nat.add_comm]
   | _, _, @Prog.case _ _ _ _ _ _ _ _ _ _ _ k', _, hp => fun x => (asks_precomp _ _ _).2 (asks_subst hσ (k' x) (hp x))
 
+/-- **`p` only calls ports satisfying `S`.** -/
+def CallsOnly (S : P.Port → Prop) : {A B : C} → Prog P A B → Prop
+  | _, _, .ret _ => True
+  | _, _, .call i _ _ k => S i ∧ k.CallsOnly S
+  | _, _, @Prog.case _ _ _ _ _ _ _ _ _ _ _ k => ∀ x, (k x).CallsOnly S
+
+@[simp] theorem callsOnly_precomp (S : P.Port → Prop) {A' A B : C} (m : A' ⟶ A) (p : Prog P A B) :
+    (p.precomp m).CallsOnly S ↔ p.CallsOnly S := by
+  cases p <;> rfl
+
+@[simp] theorem callsOnly_embedR {P' : Interface C} (S : (P' ⊕ᵢ P).Port → Prop) {A B : C} :
+    (p : Prog P A B) → ((p.embedR (P := P')).CallsOnly S ↔ p.CallsOnly (fun i => S (.inr i)))
+  | .ret _ => Iff.rfl
+  | .call i _ _ k => by simp only [embedR, CallsOnly, callsOnly_embedR S k]
+  | @Prog.case _ _ _ _ _ _ _ _ _ _ _ k => by simp only [embedR, CallsOnly, callsOnly_embedR S]
+
+theorem callsOnly_of_forall (S : P.Port → Prop) (h : ∀ i, S i) : {A B : C} → (p : Prog P A B) → p.CallsOnly S
+  | _, _, .ret _ => trivial
+  | _, _, .call i _ _ k => ⟨h i, callsOnly_of_forall S h k⟩
+  | _, _, @Prog.case _ _ _ _ _ _ _ _ _ _ _ k => fun x => callsOnly_of_forall S h (k x)
+
+/-- **Substitution, for a program that calls only some ports**: only those ports' answers need the
+bound. -/
+theorem asks_subst_on {T : C} {σ : ∀ j, Prog P (Q.In j ⊗ T) (Q.Out j ⊗ T)} {k : ℕ}
+    {S : Q.Port → Prop} (hσ : ∀ j, S j → (σ j).Asks k) :
+    {A B : C} → (p : Prog Q A B) → {n : ℕ} → p.CallsOnly S → p.Asks n → (subst σ p).Asks (k * n)
+  | _, _, .ret _, _, _, _ => trivial
+  | _, _, .call j _ _ k', n, hS, hp => by
+      simp only [subst]
+      refine Asks.mono _ (Asks.comp _ ((asks_precomp _ _ _).2 ((asks_whiskerLeft _ _ _).2 (hσ j hS.1)))
+        ((asks_precomp _ _ _).2 (asks_subst_on hσ k' hS.2 hp.2))) ?_
+      obtain ⟨m, rfl⟩ : ∃ m, n = m + 1 := ⟨n - 1, by have := hp.1; omega⟩
+      simp [Nat.mul_succ, Nat.add_comm]
+  | _, _, @Prog.case _ _ _ _ _ _ _ _ _ _ _ k', _, hS, hp =>
+      fun x => (asks_precomp _ _ _).2 (asks_subst_on hσ (k' x) (hS x) (hp x))
+
 end Prog
 
 /-! ## Converters -/
@@ -133,9 +169,25 @@ theorem asksPer_parR [SymmetricCategory C] {β : Converter P' Q'} {k : ℕ} (hβ
 /-- A system asks nothing: its programs are over the empty interface. -/
 theorem asksPer_world (W : Converter Interface.empty P) : W.AsksPer 0 := fun _ => Prog.asks_empty _
 
+/-- **Side by side asks the larger, not the product**: a question on the left half is answered by
+`α` alone, one on the right by `β` alone; the other half only passes it. -/
 theorem asksPer_par [SymmetricCategory C] {α : Converter P Q} {β : Converter P' Q'} {k l : ℕ}
-    (hα : α.AsksPer k) (hβ : β.AsksPer l) : (α.par β).AsksPer (max k 1 * max l 1) :=
-  asksPer_comp (asksPer_parL hα) (asksPer_parR hβ)
+    (hα : α.AsksPer k) (hβ : β.AsksPer l) : (α.par β).AsksPer (max k l)
+  | Sum.inl j => by
+      refine Prog.Asks.mono _ (Prog.Asks.comp _ ((Prog.asks_precomp _ _ _).2
+        (Prog.asks_subst_on (S := fun j' => j' = Sum.inl j) (k := k) (n := 1) ?_ _ ?_ ?_)) (Prog.asks_ret _ 0)) ?_
+      · rintro _ rfl; exact (Prog.asks_embedL _ _).2 (hα j)
+      · exact ⟨rfl, trivial⟩
+      · exact ⟨by omega, trivial⟩
+      · simp
+  | Sum.inr i => by
+      refine Prog.Asks.mono _ (Prog.Asks.comp _ ((Prog.asks_precomp _ _ _).2
+        (Prog.asks_subst_on (S := fun j' => ∃ i', j' = Sum.inr i') (k := 1) (n := l) ?_ _ ?_ ?_)) (Prog.asks_ret _ 0)) ?_
+      · rintro _ ⟨i', rfl⟩; exact ⟨by omega, trivial⟩
+      · exact (Prog.callsOnly_embedR _ _).2 (Prog.callsOnly_of_forall _ (fun _ => ⟨_, rfl⟩) _)
+      · exact (Prog.asks_embedR _ _).2 (hβ i)
+      · simp
+
 
 section closed
 

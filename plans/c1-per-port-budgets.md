@@ -38,8 +38,15 @@ The factor `4` of `4*b` on Schnorr's channel is `max 2 1 * max 2 1` of `par` (al
 `2`: the error terms are quadratic in the query count, so about +2 bits (28 -> ~30) at 2^64. Separate `q_H`, `q_S`
 sharpen the Pointcheval-Stern terms a little more. Beyond bits: the figure stops overstating `par`.
 
-## Cheaper alternative (fallback)
+## Cheaper alternative (fallback): DONE 2026-11-02
 
 Keep the scalar `Budget` and tighten `par` alone, by counting only the asks on one half (`Eff.AsksOnly`,
 `ACLang/Adaptive/Transparent.lean`). It gets the exact `par` without matrices, `Fintype`, or a new `#strength`;
 it does not give separate `q_H`/`q_S`. R2 (`within M`) does not need per-port budgets, only a generic `Budget`.
+
+**Outcome (2026-11-02, the user chose the fallback):** `par` is exact. ac-lang: `Prog.CallsOnly`, `asks_subst_on`
+(substitution for a program calling only some ports), `asksPer_par : (α.par β).AsksPer (max k l)`. ac-classical:
+`glueRun_isQueryBoundP_on`, `allQueriesSatisfy_embedRV`, `presWithin_par`. `#strength`'s fact search tries facts about the
+goal's converter as written first (`par` unfolds to a stack, whose fact would charge `max k 1 * max l 1`). Schnorr's channel:
+`4 * b` -> `2 * b`, 28 -> 29.5 bits at 2^64 queries (2^-79 -> 2^-80.5 at 2^30): +1.5 bits, less than the +2 estimated.
+Per-port budgets stay unbuilt; the spike is `plans/spike/PerPort.lean`.

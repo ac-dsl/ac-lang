@@ -1256,7 +1256,7 @@ def Asks : {A B : C} → Prog P A B → ℕ → Prop
 theorem overhead_asks {α : Converter P Q} {k : ℕ} (hα : α.AsksPer k) :
     Overhead queries α fun (q : ℕ) => k * q := ⋯
 ```
-<sub>`ACLang.overhead_asks` — ACLang/Target/Cost/Queries.lean:248</sub>
+<sub>`ACLang.overhead_asks` — ACLang/Target/Cost/Queries.lean:300</sub>
 
 Each classical converter the language generates is certified as it is generated — `N.asks`, how
 many questions it asks per question it answers, read off its code and proved by it

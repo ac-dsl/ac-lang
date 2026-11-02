@@ -266,7 +266,17 @@ partial def findFact (goal : Expr) (depth : Nat := 16) : MetaM (Option (Expr × 
         let k' := goal.appArg!
         if ← isDefEq k' (mkNatLit k) then
           if let some p ← (proveCodeAsks h k).run' then return some (p, #[])
-  for (thm, _) in (overheadExt.getState (← getEnv)).toList do
+  -- facts about the goal's converter as written come first: `par` unfolds to a stack, whose fact would
+  -- charge more than the one about `par`
+  let goalArgs := goal.getAppArgs
+  let goalHead := if goalArgs.size < 2 then none else goalArgs[goalArgs.size - 2]!.getAppFn.constName?
+  let thms := (overheadExt.getState (← getEnv)).toList
+  let aboutHead ← thms.filterM fun (thm, _) => do
+    let some info := (← getEnv).find? thm | return false
+    forallTelescope info.type fun _ concl => do
+      let args := concl.getAppArgs
+      return goalHead.isSome && args.size ≥ 2 && args[args.size - 2]!.getAppFn.constName? == goalHead
+  for (thm, _) in aboutHead ++ thms.filter (fun x => !aboutHead.contains x) do
     let r? ← commitWhenSome? do
       let some (p, hs) ← applyThm thm goal | return none
       let mut left := #[]
