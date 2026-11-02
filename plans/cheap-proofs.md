@@ -345,13 +345,17 @@ Before touching the elaborator (`injTerm`, layouts and `Lay.relabel` all assume 
 hypothesis was priced on the resources alone, no protocol: `n` copies of a one-field resource paired
 right-nested versus balanced, `fuse_q` on the pair (ac-helpers, heartbeats):
 
-| n | 2 | 4 | 8 | 16 |
-|---|---|---|---|---|
-| right-nested | 3.0k | 9.9k | 34.9k | 143.7k |
-| balanced | 2.8k | 9.1k | 26.5k | 82.5k |
+| n | 2 | 4 | 8 | 16 | 32 | 64 |
+|---|---|---|---|---|---|---|
+| right-nested | 3.0k | 9.9k | 34.9k | 143.7k | 689.2k | `simp` fails |
+| balanced | 2.8k | 9.1k | 26.5k | 82.5k | 284.8k | 1077.6k |
+| saving | 7% | 8% | 24% | 43% | 59% | right-nested does not finish |
 
-Both grow faster than linearly; balancing saves 24% at 8 and 43% at 16, not the 65% (87k -> 30k) the gate
-asked for. Depth is a second-order cost; the first is the count of pieces the fold absorbs. Dropped
+(32 and 64 measured with `-DmaxHeartbeats=20000000` on the command line, scratch only; the right-nested 64
+fails with a `simp` error, cause not examined.) The saving compounds with width, as suspected, but both
+shapes stay superlinear (balanced ~n^1.8), and at the sizes that occur (2 to 8) it is 7 to 24%, not the 65%
+(87k -> 30k) the gate asked for. Depth is a second-order cost; the first is the count of pieces the fold
+absorbs. Balancing would only matter for worlds of 32+ resources, which no example approaches. Dropped
 (branch deleted, nothing changed). A wide step stays cheapest as binary claims composed by `‖`/`;`, or as one resource.
  (P0, 2026-10-30, before any change)
 
