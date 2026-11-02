@@ -265,7 +265,9 @@ def elabClaimPipe (adv : AdvSteps) (stx : Syntax) : CommandElabM Unit := do
     noncomputable def $(mkIdent (N ++ `statement)) : Prop := ACLang.concl fun $hsV:ident : $conj => $body))
   let args ← hs.mapM fun (_, h) => pure (h : Term)
   let tuple ← nestR args (fun a b => `(⟨$a, $b⟩)) (← `(trivial))
-  emit (← `(command|
+  -- the proof takes the setting's instances (the section variables its steps' statements mention),
+  -- which it need not use: not the user's to fix, so not linted
+  withScope (fun sc => { sc with opts := sc.opts.setBool `linter.unusedSectionVars false }) <| emit (← `(command|
     /-- **Proved by construction**, from the steps' claims. -/
     theorem $(mkIdent (N ++ `proof)) $hyps* : $(← refTo (ns ++ N ++ `statement)) :=
       (fun $hsV:ident : $conj => $body) $tuple))

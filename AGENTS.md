@@ -92,7 +92,9 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
   restates the proof's blocker with it (`congr_block`), as plain claims already had. `(a ‖ b) ; c` and
   `‖`/`^` over a pipeline claim declare (`ACLangTest/Lang/Pipeline.lean`; the 8-key sum as a tree of
   binary claims costs ~38k, `plans/cheap-proofs.md`).
-- **F6**: generated pipeline proofs take the setting's unused instances (`unusedSectionVars`).
+- **F6 (fixed 2026-11-02)**: generated pipeline proofs take the setting's unused instances; the generated
+  `theorem c.proof` is now elaborated with `linter.unusedSectionVars` off, so a specification needs no
+  `set_option` of its own (ac-schnorr's two are gone).
 - **F8 (fixed 2026-11-02)**: a discharge whose instance argument the claim's context cannot supply was set
   aside without a word, leaving an owed bound and "not a number". `#strength` now says which discharge was
   set aside and what it lacked (`note  discharge d not used: the claim provides no instance …`), and a
