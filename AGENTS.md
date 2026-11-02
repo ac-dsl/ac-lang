@@ -85,8 +85,11 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
 - **`scheme` cost syntax** (`alg : … costs t`), once a time model exists. Bits are a Float display.
 
 **From ac-schnorr** (`../ac-schnorr/AGENTS.md`, open findings):
-- **F2**: where a `scheme` is in use (or a section variable has a parameter's name), a reference
-  supplies a parameter named like it twice (`RO (D R : Type)`, `CHANNEL (M : Type)`, `BOX T`).
+- **F2 (fixed 2026-11-02)**: a parameter named like a section variable (a `scheme`'s type: `resource
+  BOX (M : Type)` under a scheme with a type `M`) was applied twice by `refTo`, which guessed the section
+  variables from names. `emit` now records, for each generated constant, which leading arguments are
+  section variables (`sectionArgsExt`, told from the declaration's own binders) and `refTo` reads that
+  (`ACLangTest/Lang/Names.lean`; ac-schnorr's `CHANNEL (M : Type)` is the real case).
 - **F3 (fixed 2026-10-31)**: a pipeline claim's statement spelled its blocker as the steps' expansion,
   so `‖`, `^` and `;` after it could not match `c.zeta`; `elabClaimPipe` now defines `c.zeta` first and
   restates the proof's blocker with it (`congr_block`), as plain claims already had. `(a ‖ b) ; c` and

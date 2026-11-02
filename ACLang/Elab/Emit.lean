@@ -56,25 +56,72 @@ partial def forReading : Syntax → Syntax
   | .ident _ _ n _ => mkIdent n.eraseMacroScopes
   | s => s
 
+/-- For each generated constant, the section variables a reference must apply to it, explicit ones in
+order: the leading binders of its type that are section variables and not its own parameters. Told at
+emission, when both are known, and not guessed from names at the reference: a parameter named like a
+section variable (`resource BOX (M : Type)` under a `scheme` with a type `M`) is not that variable. -/
+initialize sectionArgsExt : Registry (Array Name) ← mkRegistry id
+
+/-- The binders a declaration's signature writes, one entry per bound name; `none` for an anonymous
+instance. -/
+partial def ownBinders (stx : Syntax) : Option (Array (Option Name)) :=
+  if stx.isOfKind ``Lean.Parser.Command.declSig || stx.isOfKind ``Lean.Parser.Command.optDeclSig then
+    some <| stx[0]!.getArgs.foldl (init := #[]) fun acc b =>
+      if b.isOfKind ``Lean.Parser.Term.instBinder then acc.push none
+      else if b.isOfKind ``Lean.Parser.Term.explicitBinder || b.isOfKind ``Lean.Parser.Term.implicitBinder
+          || b.isOfKind ``Lean.Parser.Term.strictImplicitBinder then
+        acc ++ b[1]!.getArgs.map fun i => some i.getId.eraseMacroScopes
+      else acc
+  else stx.getArgs.findSome? ownBinders
+
+/-- Which leading explicit arguments of `c` are section variables, given the binders its signature
+wrote itself. -/
+def sectionArgs (c : Name) (own : Array (Option Name)) : CommandElabM (Array Name) := do
+  let secVars ← runTermElabM fun vars => vars.mapM fun v => v.fvarId!.getUserName
+  let info ← getConstInfo c
+  liftTermElabM <| Meta.forallTelescope info.type fun xs _ => do
+    let decls ← xs.mapM (·.fvarId!.getDecl)
+    let fits (p : Nat) : Bool := p + own.size ≤ decls.size && (own.size.all fun i _ =>
+      match own[i]! with
+      | some n => decls[p + i]!.userName.eraseMacroScopes == n
+      | none => decls[p + i]!.binderInfo.isInstImplicit)
+    -- the declaration's own binders come after the section variables: the last place they fit
+    let start := if own.isEmpty then decls.size else
+      ((List.range (decls.size + 1)).reverse.find? fits).getD 0
+    let mut out := #[]
+    for d in decls.extract 0 start do
+      unless d.binderInfo.isExplicit do continue
+      if own.isEmpty && !secVars.contains d.userName then break
+      out := out.push d.userName
+    return out
+
 /-- Emit a generated command, recorded under the declaration it defines. -/
 def emit (cmd : TSyntax `command) : CommandElabM Unit := do
   if acspec.debug.get (← getOptions) then logInfo m!"{cmd}"
   if let some n := declaredName cmd then
     modifyEnv (generatedExt.addEntry · ((← getCurrNamespace) ++ n, forReading cmd))
   elabCommand cmd
+  if let some n := declaredName cmd then
+    let c := (← getCurrNamespace) ++ n
+    if (← getEnv).contains c then
+      modifyEnv (sectionArgsExt.addEntry · (c, ← sectionArgs c ((ownBinders cmd).getD #[])))
 
 /-- A reference to a generated constant: applied to the section variables it took as explicit
 arguments (Lean does not apply them for us), then to `args`. -/
 def refTo (c : Name) (args : Array Term := #[]) : CommandElabM Term := do
-  let secVars ← runTermElabM fun vars => vars.mapM fun v => v.fvarId!.getUserName
-  let info ← getConstInfo c
-  let taken ← liftTermElabM <| Meta.forallTelescope info.type fun xs _ => do
-    let mut out := #[]
-    for x in xs do
-      let d ← x.fvarId!.getDecl
-      unless d.binderInfo.isExplicit do continue
-      if secVars.contains d.userName then out := out.push d.userName else break
-    return out
+  let taken ← match (sectionArgsExt.getState (← getEnv)).find? c with
+    | some taken => pure taken
+    | none =>
+      -- not emitted by the language (or before it recorded this): by name, as the leading binders
+      let secVars ← runTermElabM fun vars => vars.mapM fun v => v.fvarId!.getUserName
+      let info ← getConstInfo c
+      liftTermElabM <| Meta.forallTelescope info.type fun xs _ => do
+        let mut out := #[]
+        for x in xs do
+          let d ← x.fvarId!.getDecl
+          unless d.binderInfo.isExplicit do continue
+          if secVars.contains d.userName then out := out.push d.userName else break
+        return out
   `($(mkIdent (`_root_ ++ c)) $(taken.map (mkIdent ·))* $args*)
 
 /-- The type of a payload or an answer: `Unit` when there is none. -/
