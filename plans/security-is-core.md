@@ -91,7 +91,7 @@ Route **R2** (later, subtask 7): steps proved only against a class, composed by 
   one of the ac-core constants of the rule. On anything else it raises an internal error naming the
   declaration. Add one test per declaring command. *Done when* a deliberately wrong declaration in a
   test is rejected, checked with `#guard_msgs`.
-- [ ] *(deferred, user 2026-10-23)* **7. R2: steps against classes.** A pipeline step whose proof is a `ConstructsAgainst 𝒟a 𝒟s …`
+- [~] *(partly landed 2026-11-02: the combinators; the syntax and the automatic fold stay deferred)* **7. R2: steps against classes.** A pipeline step whose proof is a `ConstructsAgainst 𝒟a 𝒟s …`
   with non-trivial classes composes through `AC.ConstructsAgainst.seq`/`par`, with `ca`/`cs`
   discharged from `@[overhead]` facts via `Overhead.mem`. This is what a VCVio-proved step will need.
   *Done when* a test pipeline composes a step proved only against `M.cls`.
@@ -105,6 +105,17 @@ Route **R2** (later, subtask 7): steps proved only against a class, composed by 
   within a budget, an ac-core statement; the bound printed by `#strength` is its error. Splice
   `c.strength`'s type, not `Strength`. Update `AGENTS.md` (the rule goes under Constraints). *Done
   when* `./build.sh test` passes, doc check included.
+
+**Subtask 7, as landed (2026-11-02).** The mathematics is three theorems in `Target/Cost/Basic.lean`:
+`constructsAgainst_seq_within`, `constructsAgainst_par_within`, `constructsAgainst_retarget_within`. Each takes
+the steps as `∀ b, ConstructsAgainst (M.cls b) (M.cls b) …` (what `c.strength` gives) and the `Overhead` of the
+converters the core's `seq`/`par`/`retarget` absorb, and concludes at `b` with each step's errors at the budget the
+overhead sends `b` to (availability and security taken at their own budgets: the two fields of a
+`ConstructsAgainst`). Tested on `relay_secure ; pass_secure` and `relay_secure ‖ relay_secure` in the trivial model
+(`ACLangTest/Lang/Within.lean`). **Not done:** the claim syntax (`within M`) and the fold that finds the overheads
+(`findFact`) and chains `retarget`/`seq`/`par`/`congr_block` itself. No example needs it (Schnorr's steps are proved
+for every distinguisher, `euf` entering as an assumption), and by hand each overhead is one `@[overhead]` chain
+(`overhead_vcv`, `presWithin_*`) per absorbed converter.
 
 ## Not in scope
 

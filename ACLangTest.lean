@@ -18,4 +18,5 @@ import ACLangTest.Lang.Editor
 import ACLangTest.Lang.Conjecture
 import ACLangTest.Lang.Discharge
 import ACLangTest.Lang.Docs
+import ACLangTest.Lang.Within
 import ACLangTest.Lang.Names

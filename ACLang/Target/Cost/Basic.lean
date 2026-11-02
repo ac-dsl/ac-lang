@@ -13,6 +13,7 @@ The bounds then go back into the core's statements. An assumption's bound comes 
 -/
 import ACLang.Target.Cost.Defs
 import ACLang.Target.Pow.Defs
+import ACLang.Target.Compose
 import AC.Security.Adaptive
 
 universe v u
@@ -113,6 +114,85 @@ theorem constructsAgainst_within {𝒟a : Set (Distinguisher (HF ⊕ᵢ Z))}
     (fun D hD => hs b D hD.2)
 
 end claims
+
+/-! ### Composing claims that hold only within budgets
+
+The core's `seq` and `par` ask that the classes of the steps contain the first step's distinguishers
+with the converters absorbed (`ca`, `cs`). For classes `M.cls b` this is `Overhead`, and a step at
+the budget `b` of the composite is needed at the larger budgets the overheads give — availability at
+`ta b`, security at `ts b`: the two fields of a `ConstructsAgainst` are taken at their own budgets. -/
+
+section within
+
+variable {HR ER HT ET HU EU Z : Interface C} {R : Converter Interface.empty (HR ⊕ᵢ ER)}
+  {π : Converter HR HT} {σ : Converter ET ER} {βR : Converter ER Z}
+  {T : Converter Interface.empty (HT ⊕ᵢ ET)}
+  {U : Converter Interface.empty (HU ⊕ᵢ EU)} {ρ : Converter HT HU} {τ : Converter EU ET}
+  {βT : Converter ET Z} {βU : Converter EU Z}
+  {ε₁a : M.Budget → Err (HT ⊕ᵢ Z)} {ε₁s : M.Budget → Err (HT ⊕ᵢ ER)}
+  {ε₂a : M.Budget → Err (HU ⊕ᵢ Z)} {ε₂s : M.Budget → Err (HU ⊕ᵢ ET)}
+
+/-- **Sequential composition, within budgets.** If `π` builds `T` and `ρ` builds `U` against the
+distinguishers within every budget, `π ; ρ` builds `U` within `b`, the first step's errors taken at the
+budgets `ta b`, `ts b` that absorbing `ρ` costs, the second's security at `ts' b` (absorbing the
+simulator). -/
+theorem constructsAgainst_seq_within {ta ts ts' : M.Budget → M.Budget}
+    (hρa : Overhead M (ρ.parL Z) ta) (hρs : Overhead M (ρ.parL ER) ts)
+    (hσ : Overhead M (Converter.parR HU σ) ts')
+    (h₁ : ∀ b, ConstructsAgainst (M.cls b) (M.cls b) R π T βR βT σ (ε₁a b) (ε₁s b))
+    (h₂ : ∀ b, ConstructsAgainst (M.cls b) (M.cls b) T ρ U βT βU τ (ε₂a b) (ε₂s b)) (b : M.Budget) :
+    ConstructsAgainst (M.cls b) (M.cls b) R (π.comp ρ) U βR βU (τ.comp σ)
+      (fun D => ε₁a (ta b) ((ρ.parL Z).comp D) + ε₂a b D)
+      (fun D => ε₁s (ts b) ((ρ.parL ER).comp D) + ε₂s (ts' b) ((Converter.parR HU σ).comp D)) :=
+  ConstructsAgainst.seq (𝒟₁a := M.cls (ta b)) (𝒟₁s := M.cls (ts b)) (𝒟₂a := M.cls b)
+    (𝒟₂s := M.cls (ts' b))
+    ⟨(h₁ (ta b)).availability, (h₁ (ts b)).security⟩
+    ⟨(h₂ b).availability, (h₂ (ts' b)).security⟩
+    (fun D hD => ⟨hρa D b hD, hD⟩) (fun D hD => ⟨hρs D b hD, hσ D b hD⟩)
+
+/-- **Side by side, within budgets**: each component's errors at the budgets that absorbing the other
+component's world costs (the four overheads the core's `par` asks the classes to be closed under). -/
+theorem constructsAgainst_par_within {HX EX HY EY HX' EX' HY' EY' Z Z' : Interface C}
+    {X : Converter Interface.empty (HX ⊕ᵢ EX)} {Y : Converter Interface.empty (HY ⊕ᵢ EY)}
+    {X' : Converter Interface.empty (HX' ⊕ᵢ EX')} {Y' : Converter Interface.empty (HY' ⊕ᵢ EY')}
+    {π : Converter HX HY} {π' : Converter HX' HY'} {βX : Converter EX Z} {βY : Converter EY Z}
+    {βX' : Converter EX' Z'} {βY' : Converter EY' Z'} {σ : Converter EY EX} {σ' : Converter EY' EX'}
+    {ε₁a : M.Budget → Err (HY ⊕ᵢ Z)} {ε₁s : M.Budget → Err (HY ⊕ᵢ EX)}
+    {ε₂a : M.Budget → Err (HY' ⊕ᵢ Z')} {ε₂s : M.Budget → Err (HY' ⊕ᵢ EX')}
+    {ta₁ ta₂ ts₁ ts₂ : M.Budget → M.Budget}
+    (hA₁ : Overhead M (((X'.comp (π'.parL EX')).comp (Converter.parR HY' βX')).absorbR HY Z) ta₁)
+    (hA₂ : Overhead M ((Y.comp (Converter.parR HY βY)).absorbL HY' Z') ta₂)
+    (hS₁ : Overhead M ((X'.comp (π'.parL EX')).absorbR HY EX) ts₁)
+    (hS₂ : Overhead M ((Y.comp (Converter.parR HY σ)).absorbL HY' EX') ts₂)
+    (h₁ : ∀ b, ConstructsAgainst (M.cls b) (M.cls b) X π Y βX βY σ (ε₁a b) (ε₁s b))
+    (h₂ : ∀ b, ConstructsAgainst (M.cls b) (M.cls b) X' π' Y' βX' βY' σ' (ε₂a b) (ε₂s b))
+    (b : M.Budget) :
+    ConstructsAgainst (M.cls b) (M.cls b) (X.pair X') (π.par π') (Y.pair Y') (βX.par βX')
+      (βY.par βY') (σ.par σ')
+      (fun D => ε₁a (ta₁ b) ((((X'.comp (π'.parL EX')).comp (Converter.parR HY' βX')).absorbR HY Z).comp D) +
+        ε₂a (ta₂ b) (((Y.comp (Converter.parR HY βY)).absorbL HY' Z').comp D))
+      (fun D => ε₁s (ts₁ b) (((X'.comp (π'.parL EX')).absorbR HY EX).comp D) +
+        ε₂s (ts₂ b) (((Y.comp (Converter.parR HY σ)).absorbL HY' EX').comp D)) :=
+  ConstructsAgainst.par (𝒟₁a := M.cls (ta₁ b)) (𝒟₁s := M.cls (ts₁ b)) (𝒟₂a := M.cls (ta₂ b))
+    (𝒟₂s := M.cls (ts₂ b))
+    ⟨(h₁ (ta₁ b)).availability, (h₁ (ts₁ b)).security⟩
+    ⟨(h₂ (ta₂ b)).availability, (h₂ (ts₂ b)).security⟩
+    (fun D hD => ⟨hA₁ D b hD, hA₂ D b hD⟩) (fun D hD => ⟨hS₁ D b hD, hS₂ D b hD⟩)
+
+/-- **Retargeting, within budgets**: the benign outside changed along `ζ`; availability read at the
+distinguisher with `ζ` absorbed, one budget up (`t`), as the overhead of `ζ` says. -/
+theorem constructsAgainst_retarget_within {HF EF Z Z' : Interface C}
+    {R : Converter Interface.empty (HR ⊕ᵢ ER)} {π : Converter HR HF}
+    {F : Converter Interface.empty (HF ⊕ᵢ EF)} {βR : Converter ER Z} {βF : Converter EF Z}
+    {σ : Converter EF ER} {εa : M.Budget → Err (HF ⊕ᵢ Z)} {εs : M.Budget → Err (HF ⊕ᵢ ER)}
+    {t : M.Budget → M.Budget} (ζ : Converter Z Z') (hζ : Overhead M (Converter.parR HF ζ) t)
+    (h : ∀ b, ConstructsAgainst (M.cls b) (M.cls b) R π F βR βF σ (εa b) (εs b)) (b : M.Budget) :
+    ConstructsAgainst (M.cls b) (M.cls b) R π F (βR.comp ζ) (βF.comp ζ) σ
+      (fun D => εa (t b) ((Converter.parR HF ζ).comp D)) (εs b) :=
+  ACLang.ConstructsAgainst.retarget (𝒟a' := M.cls b) ⟨(h (t b)).availability, (h b).security⟩ ζ
+    (fun D hD => hζ D b hD)
+
+end within
 
 section adaptive
 

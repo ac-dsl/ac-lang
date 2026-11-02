@@ -1183,7 +1183,7 @@ theorem constructs_within (h : Constructs R π F βR βF σ εa εs) (ha : ErrBo
     (hs : ErrBound M εs fs) (b : M.Budget) :
     ConstructsAgainst (M.cls b) (M.cls b) R π F βR βF σ (fun _ => fa b) (fun _ => fs b) := ⋯
 ```
-<sub>`ACLang.constructs_within` — ACLang/Target/Cost/Basic.lean:100</sub>
+<sub>`ACLang.constructs_within` — ACLang/Target/Cost/Basic.lean:101</sub>
 
 The bounds `fa`, `fs` are read off the claim's errors term by term, by lemmas proved once about
 `ErrBound`, a bound on an error within the budgets — arithmetic, never itself a security statement:
@@ -1205,7 +1205,7 @@ theorem errBound_absorb {ε : Err P} {f : M.Budget → ℝ} (h : ErrBound M ε f
     {t : M.Budget → M.Budget} (hα : Overhead M α t) :
     ErrBound M (fun D => ε (α.comp D)) fun b => f (t b) := ⋯
 ```
-<sub>`ACLang.errBound_absorb` — ACLang/Target/Cost/Basic.lean:37</sub>
+<sub>`ACLang.errBound_absorb` — ACLang/Target/Cost/Basic.lean:38</sub>
 
 **`n` copies**: the copy's bound along the hybrid steps, at the overheads of absorbing the other
 copies — `X`'s on the left, `Y`'s on the right.
@@ -1218,7 +1218,7 @@ theorem errBound_powErrS {εs : Err (HY ⊕ᵢ EX)} {f : M.Budget → ℝ} (h : 
     ∀ n, ErrBound M (powErrS X Y π σ εs n) (powBound f t₁ t₂ n)
   ⋯
 ```
-<sub>`ACLang.errBound_powErrS` — ACLang/Target/Cost/Basic.lean:52</sub>
+<sub>`ACLang.errBound_powErrS` — ACLang/Target/Cost/Basic.lean:53</sub>
 
 An assumption's bound is a discharge, stated in the core's terms and read through
 `secure_id_iff`; an adaptive claim's strength is an `AC.AdvConstructsAgainst`
@@ -1231,7 +1231,7 @@ simulate, exactly when every distinguisher of `𝒟` tells them apart within `ε
 theorem secure_id_iff {𝒟 : Set (Distinguisher (H ⊕ᵢ E))} {ε : Err (H ⊕ᵢ E)} :
     Secure 𝒟 X (Converter.id H) Y (Converter.id E) ε ↔ ∀ D ∈ 𝒟, dist D X Y ≤ ε D := ⋯
 ```
-<sub>`ACLang.secure_id_iff` — ACLang/Target/Cost/Basic.lean:70</sub>
+<sub>`ACLang.secure_id_iff` — ACLang/Target/Cost/Basic.lean:71</sub>
 
 **ac-lang owns this algebra and its display; a model package owns its cost models and its bounds.**
 Time cannot be defined here: the morphisms a program is glued from are semantic and carry no cost.

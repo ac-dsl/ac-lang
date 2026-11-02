@@ -67,6 +67,8 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
   composed by `‖`/`;` (8 keys: ~38k), or written as one resource. A balanced nest was priced by hand
   (2026-11-02, `plans/cheap-proofs.md` C0): -24% at 8 pieces, -43% at 16, -59% at 32 (64 right-nested does not finish); not worth the elaborator
   change at realistic widths. Full table: `plans/cheap-proofs.md`, C0. Reopen only for worlds of 32+ resources.
+- **R2, within budgets** (2026-11-02): the combinators are in (`constructsAgainst_{seq,par,retarget}_within`,
+  `plans/security-is-core.md` subtask 7); the claim syntax `within M` and an automatic fold are not.
 - **Coverage** (probed 2026-11-02; manual §9). Fusion and `by_coupling` handle classical components (stacks,
   `par`, `pair`, relays, simulators against blockers, a stateful ideal blocker by `blocker f`). Pipeline (`;`,
   `‖`, `^`) claims are proved by `c.proof`, not by `by_coupling`; adaptive claims are refused by name
