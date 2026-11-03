@@ -91,7 +91,7 @@ Route **R2** (later, subtask 7): steps proved only against a class, composed by 
   one of the ac-core constants of the rule. On anything else it raises an internal error naming the
   declaration. Add one test per declaring command. *Done when* a deliberately wrong declaration in a
   test is rejected, checked with `#guard_msgs`.
-- [~] *(partly landed 2026-11-02: the combinators; the syntax and the automatic fold stay deferred)* **7. R2: steps against classes.** A pipeline step whose proof is a `ConstructsAgainst 𝒟a 𝒟s …`
+- [x] *(closed 2026-11-03: the combinators landed; the `within M` syntax and the automatic fold are dropped, user decision)* **7. R2: steps against classes.** A pipeline step whose proof is a `ConstructsAgainst 𝒟a 𝒟s …`
   with non-trivial classes composes through `AC.ConstructsAgainst.seq`/`par`, with `ca`/`cs`
   discharged from `@[overhead]` facts via `Overhead.mem`. This is what a VCVio-proved step will need.
   *Done when* a test pipeline composes a step proved only against `M.cls`.
@@ -112,7 +112,7 @@ the steps as `∀ b, ConstructsAgainst (M.cls b) (M.cls b) …` (what `c.strengt
 converters the core's `seq`/`par`/`retarget` absorb, and concludes at `b` with each step's errors at the budget the
 overhead sends `b` to (availability and security taken at their own budgets: the two fields of a
 `ConstructsAgainst`). Tested on `relay_secure ; pass_secure` and `relay_secure ‖ relay_secure` in the trivial model
-(`ACLangTest/Lang/Within.lean`). **Not done:** the claim syntax (`within M`) and the fold that finds the overheads
+(`ACLangTest/Lang/Within.lean`). **Dropped (user, 2026-11-03):** the claim syntax (`within M`) and the fold that finds the overheads
 (`findFact`) and chains `retarget`/`seq`/`par`/`congr_block` itself. No example needs it (Schnorr's steps are proved
 for every distinguisher, `euf` entering as an assumption), and by hand each overhead is one `@[overhead]` chain
 (`overhead_vcv`, `presWithin_*`) per absorbed converter.

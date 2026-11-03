@@ -71,7 +71,8 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
   exist (faces are aliases of `B`'s). `withBaseExt`/`portOwner` (`Elab/View.lean`) send it to `B`'s tags
   (`ACLangTest/Lang/Derived.lean`). Found by ac-classical's `ACClassicalTest/VCVio/Lock.lean`.
 - **R2, within budgets** (2026-11-02): the combinators are in (`constructsAgainst_{seq,par,retarget}_within`,
-  `plans/security-is-core.md` subtask 7); the claim syntax `within M` and an automatic fold are not.
+  `plans/security-is-core.md` subtask 7); the claim syntax `within M` and an automatic fold were dropped (2026-11-03: the assumption and
+  discharge route does the same; reopen only for a simulator that depends on the budget).
 - **Coverage** (probed 2026-11-02; manual §9). Fusion and `by_coupling` handle classical components (stacks,
   `par`, `pair`, relays, simulators against blockers, a stateful ideal blocker by `blocker f`). Pipeline (`;`,
   `‖`, `^`) claims are proved by `c.proof`, not by `by_coupling`; adaptive claims are refused by name

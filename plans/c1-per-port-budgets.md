@@ -42,7 +42,7 @@ sharpen the Pointcheval-Stern terms a little more. Beyond bits: the figure stops
 
 Keep the scalar `Budget` and tighten `par` alone, by counting only the asks on one half (`Eff.AsksOnly`,
 `ACLang/Adaptive/Transparent.lean`). It gets the exact `par` without matrices, `Fintype`, or a new `#strength`;
-it does not give separate `q_H`/`q_S`. R2 (`within M`) does not need per-port budgets, only a generic `Budget`.
+it does not give separate `q_H`/`q_S`. R2's combinators (`within`) need only a generic `Budget`; the `within M` syntax was dropped.
 
 **Outcome (2026-11-02, the user chose the fallback):** `par` is exact. ac-lang: `Prog.CallsOnly`, `asks_subst_on`
 (substitution for a program calling only some ports), `asksPer_par : (α.par β).AsksPer (max k l)`. ac-classical:
