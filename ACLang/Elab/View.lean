@@ -93,6 +93,15 @@ def View.resolve (f : View) (ref : Syntax) (addr : List Name) (prefer : Option N
 
 /-! ## Resources, referred to -/
 
+/-- The resource a `resource N := B with …` is declared from: its faces are `B`'s, with the same ports. -/
+initialize withBaseExt : Registry Name ← mkRegistry id
+
+/-- The resource whose ports `c`'s faces have: `c` itself unless `c` is declared `:= B with …`. -/
+partial def portOwner (c : Name) : CoreM Name := do
+  match (withBaseExt.getState (← getEnv)).find? c with
+  | some B => portOwner B
+  | none => return c
+
 /-- Every system declared so far (`resource N := π on [ … ]`): what its protocol builds, and the
 components it runs on. -/
 initialize systemExt : Registry (Syntax × Array (Name × Syntax)) ←
@@ -125,7 +134,7 @@ inductive Sel | honest | eve
 
 /-- A face `F` of the resource `c`, as a view: its ports are its owner's `F.Tag`. -/
 def faceView (c : Name) (f : Face) (args : Array Term) : CommandElabM View := do
-  return .face (f.owner.getD c) f.name f.questions (← refTo (c ++ f.name) args) f.hybrid
+  return .face (f.owner.getD (← liftCoreM (portOwner c))) f.name f.questions (← refTo (c ++ f.name) args) f.hybrid
 
 /-- The face of the resource a reference names. A system's adversarial face `E` is its components',
 side by side (`E.wire.Read`). -/

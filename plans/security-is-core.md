@@ -117,6 +117,17 @@ overhead sends `b` to (availability and security taken at their own budgets: the
 for every distinguisher, `euf` entering as an assumption), and by hand each overhead is one `@[overhead]` chain
 (`overhead_vcv`, `presWithin_*`) per absorbed converter.
 
+**A test of whether `within M` is needed (2026-11-03, `ac-classical/ACClassicalTest/VCVio/Lock.lean`): it is not.**
+A PIN lock (`LOCK`: Eve guesses a secret; `LOCKIDEAL`: every guess fails) holds only within a budget: `not_universal`
+(two questions tell them apart for certain over `ZMod 2`) and `lock_vcv` (within `q`, the gap is `q/|F|`, proved by a
+sum over PINs, `sum_le`). A pipeline over it (`lock_secure ; serve_secure`) is nevertheless written and priced by the
+existing route: `assumption guess : eps := LOCK ~[eps] LOCKIDEAL` (the claim is a universal statement with a symbolic
+error), `@[discharges guess] guess_vcv`, then `#strength` gives `b ↦ 2b/|F|` (the 2: the service opens the lock twice
+per use; 19 bits at 2^20 queries over 2^40), and `stack_secure.strength` is the within-budget composite. By hand the
+same composite is `constructsAgainst_seq_within` after `_retarget_within`, with the overheads as hypotheses. So `within M`
+would only save declaring the assumption; it adds no expressive power, here or in Schnorr. What it would not cover either
+is a *simulator that depends on the budget* (`∀ b, ∃ σ`), which is where a budget-keyed claim would be new.
+
 ## Not in scope
 
 - The cost models themselves (time, VCVio): `vcvio-cost.md`.

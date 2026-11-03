@@ -19,4 +19,5 @@ import ACLangTest.Lang.Conjecture
 import ACLangTest.Lang.Discharge
 import ACLangTest.Lang.Docs
 import ACLangTest.Lang.Within
+import ACLangTest.Lang.Derived
 import ACLangTest.Lang.Names

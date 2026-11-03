@@ -47,5 +47,6 @@ def elabResourceWith (stx : Syntax) : CommandElabM Unit := do
     if it.isOfKind ``AcSpec.rule then (repl.find? (·[1]!.getId == it[1]!.getId)).getD it
     else it
   elabResource ((src.setArg 1 stx[1]!).setArg 4 (src[4]!.setArgs items)) (facesOf := some base)
+  modifyEnv (withBaseExt.addEntry · ((← getCurrNamespace) ++ stx[1]!.getId, base))
 
 end ACLang.Elab
