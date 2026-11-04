@@ -155,6 +155,33 @@ A model package (ac-classical, ac-quantum, …) must provide:
   drive the stack; their findings land in the `AGENTS.md` they concern. Old repos (`AC_DSL`,
   `AC_BB84`, `AC_Schnorr`) are reference material; BB84 is not ported.
 
+## Findings from ac-quantum and ac-bb84 (2026-11-05)
+
+Writing the quantum toys and BB84's specification on the real quantum model (`../ac-quantum`,
+`../ac-bb84`) met the following in the hybrid (quantum-data) elaborator. Each has a repro in
+`../ac-bb84/ACBB84/Toys/T1.lean` or `../ac-bb84/plans/post_secure.repro.lean.txt`.
+
+- **Q1 (fixed, `ACLang/Quantum/Elab/Stmt.lean`, test in `ACLangTest/Lang/Quantum.lean`)**: a classical
+  variable of the body as the argument of an operation (`y <- padOf k x`, `y <- flipIf b x`) failed with
+  "Unknown identifier": `genOp` decided whether the operation is a measurement by elaborating the whole
+  term outside the body's scope. It now falls back to the function alone. Without this no quantum
+  protocol can pick a gate or a basis from a classical value, which is BB84.
+- **Q2 (fixed 2026-11-05, test `twoCalls` in `ACLangTest/Lang/Quantum.lean`)**: a call after a classical call
+  result, in a handler holding quantum data, generated ill-typed code ("Application type mismatch … `?m`").
+  Cause: `listOf` wrote an *empty* context as a bare `[]`, whose element type (the model) was left to
+  unification, and `appendIso [] []`/`pairAt [] …` for a hybrid call with no quantum values could not be
+  solved. `listOf` now takes the element type (`([] : List M)`). Everything of the old `AC_BB84` simulator
+  for the post-processing claim elaborates now.
+- **Q5 (open, minor)**: a resource with no `E` face makes the auto-generated `skip` fail
+  (`CIface.Handler E`: a `QIface` where a `CIface` is expected); give such a resource an `E` face.
+- **Q3 (syntax traps)**: `drop q` after a classical assignment is read as the list operation
+  `v drop q` (put `drop` first in the rule); a field moved out with `let q := f` is refilled by
+  `fresh <- prep; f := fresh`, not `f <- prep` ("already names data"); `x is some` inside a `requires`
+  conjunction does not satisfy S9 for `x value` (use `when x is none: reply …` before reading it); a
+  rule named `drop` is a keyword clash; `enc`, `zero` clash with names in scope.
+- **Q4 (design)**: faces are matched by *party* name (`converter alice at A`), so a channel Bob sends
+  on and Alice reads needs a mirrored resource (`AUTHR`), not the same resource with the other face.
+
 ## Checking work
 
 `./build.sh test` in ac-lang (tests plus the manual check; `./build.sh doc` regenerates

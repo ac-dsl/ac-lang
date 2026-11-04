@@ -21,6 +21,8 @@ def Q : KlPMF := KlPMF.of Bool
 def prep : 𝟙_ KlPMF ⟶ Q := det fun _ => true
 def flipQ : Q ⟶ Q := det (!·)
 def meas : Q ⟶ AC.reg KlPMF Bool := det id
+/-- An operation with a classical argument. -/
+def flipIf (b : Bool) : Q ⟶ Q := if b then flipQ else 𝟙 Q
 
 -- #region qbox
 resource QBOX where
@@ -102,6 +104,56 @@ protocol send where
 
 /-- The protocol is a converter of the core, between hybrid faces. -/
 example : AC.Converter (C := KlPMF) (QBOX.H).iface (QCHAN.H).iface := send
+
+-- A classical value of the body (here a state field) as the argument of an operation.
+protocol sendIf where
+  assumes box : QBOX
+  builds  ch  : QCHAN
+
+  converter alice at A :=
+    state b : Bool := true
+    on out.Send x =>
+      y <- flipIf b x
+      box.Put y
+      reply out.Sent
+
+  converter bob at B :=
+    on out.Recv =>
+      (_, z) <- box.Take
+      reply out.Got z
+
+-- Two calls in a row, the first with a classical result and the second without, in a body that holds
+-- quantum data (once the empty context lists had no element type, this generated ill-typed code).
+resource TWOCALLS where
+  interface A
+    Send Q => Sent
+    Tap  => Seen Bool
+    Drop => Done
+  interface E : Peek => Saw Bool
+  state q : Q := prep
+  rule send: on A.Send x do
+    drop q
+    q := x
+    reply A.Sent
+  rule tap: on A.Tap do reply A.Seen true
+  rule kill: on A.Drop do reply A.Done
+  rule peek: on E.Peek do reply E.Saw true
+
+protocol twoCalls where
+  assumes r : TWOCALLS
+  builds  s : TWOCALLS
+
+  converter a at A :=
+    on out.Send x =>
+      r.Send x
+      reply out.Sent
+    on out.Tap =>
+      b <- r.Tap
+      r.Drop
+      reply out.Seen b
+    on out.Drop =>
+      r.Drop
+      reply out.Done
 
 claim send_secure : [ box : QBOX ] -[ send, 0 ]-> ch : QCHAN
 where

@@ -200,15 +200,16 @@ def rename (e : QEnv) (i : Nat) (n : Name) : QEnv := { e with Γ := e.Γ.set! i 
 end QEnv
 
 /-- A list of objects. -/
-def listOf (ts : Array Term) : CommandElabM Term := `([$ts,*])
+def listOf (T : Term) (ts : Array Term) : CommandElabM Term :=
+  if ts.isEmpty then `(([] : List $T)) else `([$ts,*])
 
 /-- The classical fields' register types. -/
 def regTysOf (M : Term) (fs : Array Field) : CommandElabM Term := do
-  listOf (← fs.mapM fun f => `(ACLang.RegTy.of (C := $M) $(f.type)))
+  listOf (← `(ACLang.RegTy $M)) (← fs.mapM fun f => `(ACLang.RegTy.of (C := $M) $(f.type)))
 
 /-- The registers of the classical fields, then the quantum fields: the state's objects. -/
 def stateList (env : QEnv) : CommandElabM Term := do
-  `(ACLang.regs $(← regTysOf env.M env.clFields) ++ $(← listOf (env.qFields.map (·.obj))))
+  `(ACLang.regs $(← regTysOf env.M env.clFields) ++ $(← listOf env.M (env.qFields.map (·.obj))))
 
 /-- Every identifier in a piece of syntax. -/
 partial def idents (s : Syntax) : Array Name :=
@@ -232,7 +233,7 @@ def precompAll (ms : Array Term) (k : Term) : CommandElabM Term := do
   `(AC.Prog.precomp $(← compAll ms) $k)
 
 /-- Rearrange the context into the order `target`: each, from the last, brought to the front. -/
-def arrangeTo (Γ : Array QVar) (target : Array Name) : CommandElabM (Array Term × Array QVar) := do
+def arrangeTo (M : Term) (Γ : Array QVar) (target : Array Name) : CommandElabM (Array Term × Array QVar) := do
   let mut Γ := Γ
   let mut ms : Array Term := #[]
   let mut keep := 0
@@ -243,8 +244,8 @@ def arrangeTo (Γ : Array QVar) (target : Array Name) : CommandElabM (Array Term
     let some i := Γ.findIdx? (·.name == n) | throwError "internal: `{n}` is not held"
     if i != 0 then
       let (Γ₁, A, Γ₂) := (Γ[:i].toArray, Γ[i]!, Γ[i+1:].toArray)
-      ms := ms.push (← `((ACLang.toFront $(← listOf (Γ₁.map (·.obj))) $(A.obj)
-        $(← listOf (Γ₂.map (·.obj)))).hom))
+      ms := ms.push (← `((ACLang.toFront $(← listOf M (Γ₁.map (·.obj))) $(A.obj)
+        $(← listOf M (Γ₂.map (·.obj)))).hom))
       Γ := #[A] ++ Γ₁ ++ Γ₂
   return (ms, Γ)
 
@@ -283,9 +284,9 @@ def genReplyCore (env : QEnv) (ref : Syntax) (u : Term) (qs : Array Name) : Comm
     unless env.has f.name do
       throwErrorAt ref "the quantum field `{f.name}` has been used, and is given no new value before \
         this `reply`"
-  let (perm, Γ') ← arrangeTo env.Γ target
-  let qa ← listOf ((Γ'[:qs.size].toArray).map (·.obj))
-  let qf ← listOf (env.qFields.map (·.obj))
+  let (perm, Γ') ← arrangeTo env.M env.Γ target
+  let qa ← listOf env.M ((Γ'[:qs.size].toArray).map (·.obj))
+  let qf ← listOf env.M (env.qFields.map (·.obj))
   let Ts ← regTysOf env.M env.clFields
   let U ← env.answer.clTy
   let st ← stateList env
@@ -339,7 +340,7 @@ partial def genQ (env : QEnv) (ss : List Syntax) (k? : Option (QEnv → CommandE
         throwErrorAt d "here a draw is uniform, `uniform T`: a declaration holding quantum data runs \
           other distributions as operations"
       checkClassical env s[0]!
-      `(ACLang.sampleAt $(⟨d[1]!⟩) $(← listOf env.objs) fun $(⟨s[0]!⟩):term =>
+      `(ACLang.sampleAt $(⟨d[1]!⟩) $(← listOf env.M env.objs) fun $(⟨s[0]!⟩):term =>
           $(← genQ { env with facts := env.rebind s[0]! } rest k?))
     | ``AcSpec.sBind =>
       if (optGroup s[3]!).isSome then throwErrorAt s "`using` runs classical code"
@@ -353,7 +354,7 @@ partial def genQ (env : QEnv) (ss : List Syntax) (k? : Option (QEnv → CommandE
       let n := s[1]!.getId
       let some i := env.Γ.findIdx? (·.name == n) | throwErrorAt s[1]! "`{n}` is not quantum data held here"
       let (Γ₁, Γ₂) := (env.Γ[:i].toArray, env.Γ[i+1:].toArray)
-      let m ← `(ACLang.dropAt $(← listOf (Γ₁.map (·.obj))) $(← listOf (Γ₂.map (·.obj))) $(env.Γ[i]!.obj))
+      let m ← `(ACLang.dropAt $(← listOf env.M (Γ₁.map (·.obj))) $(← listOf env.M (Γ₂.map (·.obj))) $(env.Γ[i]!.obj))
       precompAll #[m] (← genQ { env with Γ := Γ₁ ++ Γ₂ } rest k?)
     | ``AcSpec.sWhen => genWhenQ env s rest k?
     | ``AcSpec.sFor => genForQ env s rest k?
@@ -386,16 +387,16 @@ partial def genCall (env : QEnv) (ref : Syntax) (a : Ask) (arg? : Option Syntax)
   let M := env.M
   if !a.hybrid then
     -- a classical port: the question prepared at the front, the answer looked at there
-    let Γ ← listOf env.objs
+    let Γ ← listOf env.M env.objs
     let body ← genQ { env with facts } rest k?
     return ← precompAll #[← `(ACLang.intro [] $Γ (AC.Register.point (C := $M) ($q : $Q)))]
       (← `(ACLang.callAt (P := $inner) $(a.port) $Γ (ACLang.caseAt $U [] $Γ fun $lhsCl:term => $body)))
   -- a hybrid port: the question's quantum parts brought to the front, packed beside its register
-  let (perm, Γ') ← arrangeTo env.Γ (qNames ++ env.names.filter (!qNames.contains ·))
-  let qin ← listOf ((Γ'[:qNames.size].toArray).map (·.obj))
+  let (perm, Γ') ← arrangeTo env.M env.Γ (qNames ++ env.names.filter (!qNames.contains ·))
+  let qin ← listOf env.M ((Γ'[:qNames.size].toArray).map (·.obj))
   let restV := Γ'[qNames.size:].toArray
-  let restL ← listOf (restV.map (·.obj))
-  let qout ← listOf a.answer.qus
+  let restL ← listOf env.M (restV.map (·.obj))
+  let qout ← listOf env.M a.answer.qus
   let ms := perm ++ #[← `((ACLang.appendIso $qin $restL).hom),
     ← `(ACLang.intro [] (ACLang.ctx $qin :: $restL) (AC.Register.point (C := $M) ($q : $Q))),
     ← `((ACLang.pairAt [] $restL (AC.reg $M $Q) (ACLang.ctx $qin)).hom)]
@@ -415,34 +416,36 @@ partial def genOp (env : QEnv) (lhs e : Syntax) (rest : List Syntax)
   let clArgs := clArgs.map fun c => (env.facts.rw ⟨c⟩).raw
   let qNames ← quantumNames env qArgs
   let opTerm : Term := if clArgs.isEmpty then ⟨head⟩ else ⟨mkNode ``app #[head, mkNullNode clArgs]⟩
-  let classical ← landsInRegister env.params opTerm
+  -- whether the result is a register depends on the operation's type only: classical arguments that are
+  -- variables of the body are not in scope here, so look at the function alone then
+  let classical ← try landsInRegister env.params opTerm catch _ => landsInRegister env.params head
   let op ← fresh
   -- the morphisms up to the result, the context around it, and its position
   let (ms, Γr, pos) ← do
     if qNames.isEmpty then
-      pure (#[← `(ACLang.intro $(← listOf env.objs) [] $op)], env.Γ, env.Γ.size)
+      pure (#[← `(ACLang.intro $(← listOf env.M env.objs) [] $op)], env.Γ, env.Γ.size)
     else if h : qNames.size = 1 then
       let some i := env.Γ.findIdx? (·.name == qNames[0]) | throwError "internal"
       let (Γ₁, Γ₂) := (env.Γ[:i].toArray, env.Γ[i+1:].toArray)
-      pure (#[← `(ACLang.mapAt $(← listOf (Γ₁.map (·.obj))) $(← listOf (Γ₂.map (·.obj))) $op)],
+      pure (#[← `(ACLang.mapAt $(← listOf env.M (Γ₁.map (·.obj))) $(← listOf env.M (Γ₂.map (·.obj))) $op)],
         Γ₁ ++ Γ₂, i)
     else
-      let (perm, Γ') ← arrangeTo env.Γ (qNames ++ env.names.filter (!qNames.contains ·))
-      let restO ← listOf ((Γ'[qNames.size:].toArray).map (·.obj))
+      let (perm, Γ') ← arrangeTo env.M env.Γ (qNames ++ env.names.filter (!qNames.contains ·))
+      let restO ← listOf env.M ((Γ'[qNames.size:].toArray).map (·.obj))
       let mut objs := (Γ'[:qNames.size].toArray).map (·.obj)
       let mut ms := perm
       -- paired from the right: `A₁ ⊗ (A₂ ⊗ … ⊗ Aₖ)`
       while objs.size > 1 do
         let n := objs.size
         let (pre, a, b) := (objs[:n-2].toArray, objs[n-2]!, objs[n-1]!)
-        ms := ms.push (← `((ACLang.pairAt $(← listOf pre) $restO $a $b).hom))
+        ms := ms.push (← `((ACLang.pairAt $(← listOf env.M pre) $restO $a $b).hom))
         objs := pre.push (← `(CategoryTheory.MonoidalCategoryStruct.tensorObj $a $b))
       ms := ms.push (← `(ACLang.mapAt [] $restO $op))
       pure (ms, Γ'[qNames.size:].toArray, 0)
   let (Γ₁, Γ₂) := (Γr[:pos].toArray, Γr[pos:].toArray)
   let body ← if classical then do
       checkClassical env lhs
-      `(ACLang.caseAt _ $(← listOf (Γ₁.map (·.obj))) $(← listOf (Γ₂.map (·.obj)))
+      `(ACLang.caseAt _ $(← listOf env.M (Γ₁.map (·.obj))) $(← listOf env.M (Γ₂.map (·.obj)))
           fun $(⟨lhs⟩):term => $(← genQ { env with Γ := Γr, facts := env.rebind lhs } rest k?))
     else do
       let #[n] ← bindNames env #[lhs] | throwError "internal"
@@ -460,7 +463,7 @@ partial def rejoin (env : QEnv) (ref : Syntax) (what : String) (k : QEnv → Com
     QEnv → CommandElabM Term := fun envB => do
   unless envB.names.size == env.names.size && env.names.all envB.names.contains do
     throwErrorAt ref "{what} holds the same quantum data after as before"
-  precompAll (← arrangeTo envB.Γ env.names).1 (← k envB)
+  precompAll (← arrangeTo env.M envB.Γ env.names).1 (← k envB)
 
 /-- `when c : …`. -/
 partial def genWhenQ (env : QEnv) (s : Syntax) (rest : List Syntax)
@@ -519,9 +522,9 @@ the context. -/
 def wrapQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (body : Term → CommandElabM Term) :
     CommandElabM Term := do
   let M := env.M
-  let qin ← listOf payload.qus
+  let qin ← listOf M payload.qus
   let st ← stateList env
-  let qf ← listOf (env.qFields.map (·.obj))
+  let qf ← listOf M (env.qFields.map (·.obj))
   let Ts ← regTysOf M env.clFields
   let v ← fresh
   let inner ← `(ACLang.readAll $qin $qf $Ts fun $(← tupleOf (env.clFields.map (·.pat))):term =>
@@ -535,16 +538,16 @@ the classical fields into their registers. -/
 partial def genInitQ (M : Term) (fields : Array (Field × Bool)) (cl : Array Field) (i : Nat)
     (Γ : Array Term) : CommandElabM Term := do
   let some (f, q) := fields[i]? | do
-    `(AC.Prog.ret (ACLang.writeAll [] $(← listOf Γ) $(← regTysOf M cl) $(← tupleOf (cl.map (·.pat)))))
+    `(AC.Prog.ret (ACLang.writeAll [] $(← listOf M Γ) $(← regTysOf M cl) $(← tupleOf (cl.map (·.pat)))))
   if q then
     if f.draw then throwErrorAt f.init "quantum data is prepared, not drawn: `state q : Q := prep …`"
-    return ← precompAll #[← `(ACLang.intro $(← listOf Γ) [] ($(f.init) : Quiver.Hom (CategoryTheory.MonoidalCategoryStruct.tensorUnit $M) $(f.type)))]
+    return ← precompAll #[← `(ACLang.intro $(← listOf M Γ) [] ($(f.init) : Quiver.Hom (CategoryTheory.MonoidalCategoryStruct.tensorUnit $M) $(f.type)))]
       (← genInitQ M fields cl (i + 1) (Γ.push f.type))
   let rest ← genInitQ M fields cl (i + 1) Γ
   if f.draw then
     unless f.init.raw.isOfKind ``AcSpec.uniformStx do
       throwErrorAt f.init "here a draw is uniform, `uniform T`"
-    return ← `(ACLang.sampleAt $(f.type) $(← listOf Γ) fun $(f.pat):term => $rest)
+    return ← `(ACLang.sampleAt $(f.type) $(← listOf M Γ) fun $(f.pat):term => $rest)
   `(let $(f.pat):term := ($(f.init) : $(f.type)); $rest)
 
 end ACLang.Elab

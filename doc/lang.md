@@ -637,7 +637,7 @@ resource QBOX where
     q := r
     reply E.Saw b
 ```
-<sub>ACLangTest/Lang/Quantum.lean:26</sub>
+<sub>ACLangTest/Lang/Quantum.lean:28</sub>
 
 The object a context stands for: its elements, side by side, closed off by the unit.
 

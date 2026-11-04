@@ -26,8 +26,8 @@ def genFaceQ (N : Name) (M : Term) (params : Array Syntax) (binders : Array (TSy
       Port := $(mkIdent (N ++ f.name ++ `Tag))
       Q := $(← alt fun q => do (← sh q.payload).clTy)
       A := $(← alt fun q => do (← sh q.answer).clTy)
-      QIn := $(← alt fun q => do listOf (← sh q.payload).qus)
-      QOut := $(← alt fun q => do listOf (← sh q.answer).qus)
+      QIn := $(← alt fun q => do listOf M (← sh q.payload).qus)
+      QOut := $(← alt fun q => do listOf M (← sh q.answer).qus)
       canQ := $(← alt (inst ·.payload))
       canA := $(← alt (inst ·.answer))))
 
