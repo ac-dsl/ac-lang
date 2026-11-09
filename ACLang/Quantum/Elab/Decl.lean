@@ -153,6 +153,7 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     { M, params, Γ := #[], qFields, clFields := cl, answer := {}, hybridOut := false, inner? := some I }
   let S ← d.emitInitQ qfs env0
   let mut alts : Array (TSyntax ``matchAlt) := #[]
+  let mut halts : Array (TSyntax ``matchAlt) := #[]
   let mut eqs : Array (Name × Term × Term) := #[]
   for (l, h) in answered do
     let ask (addr : Syntax) : CommandElabM (Option Ask) := do
@@ -170,6 +171,7 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     let prog ← answerQ env l.hybrid pay (← d.app hn)
     eqs := eqs.push (Name.mkSimple ("answer_" ++ "_".intercalate (l.path.map toString)), l.port, prog)
     alts := alts.push (← `(matchAltExpr| | $(l.port) => $prog))
+    halts := halts.push (← `(matchAltExpr| | $(l.port) => $(← d.app hn)))
   -- `skip`: answered with the answer type's `default`
   for l in missing do
     let (pay, ans) ← shapes l
@@ -179,11 +181,30 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     let prog ← wrapQ env l.hybrid pay fun _ => do genReplyCore env ref (← `(default)) #[]
     alts := alts.push (← `(matchAltExpr| | $(l.port) => $prog))
   if alts.isEmpty then alts := alts.push (← `(matchAltExpr| | j => nomatch j))
-  emit (← `(command|
-    @[reducible] noncomputable def $(mkIdent N) $(d.binders)* : AC.Converter (C := $M) $I $O where
-      State := $S
-      init := ($(← d.app `init)).eval
-      answer := fun j => match j with $alts:matchAlt*))
+  -- between two hybrid faces, every port with a handler: the converter as data (`N.hconv`), and the
+  -- converter it stands for
+  let face? : View → Option Term
+    | .face _ _ _ i true | .sum #[(_, .face _ _ _ i true)] => some i
+    | _ => none
+  let faces? : Option (Term × Term) := match face? inner, face? outer with
+    | some iI, some iO => if missing.isEmpty && !halts.isEmpty then some (iI, iO) else none
+    | _, _ => none
+  if let some (iI, iO) := faces? then
+    emit (← `(command|
+      @[reducible] noncomputable def $(mkIdent (N ++ `hconv)) $(d.binders)* : ACLang.HConv $iI $iO where
+        Ts := $(← d.app `Fields)
+        qf := $(← d.app `QFields)
+        init := ($(← d.app `init)).eval
+        handle := fun j => match j with $halts:matchAlt*))
+    emit (← `(command|
+      @[reducible] noncomputable def $(mkIdent N) $(d.binders)* : AC.Converter (C := $M) $I $O :=
+        ($(← d.app `hconv)).conv))
+  else
+    emit (← `(command|
+      @[reducible] noncomputable def $(mkIdent N) $(d.binders)* : AC.Converter (C := $M) $I $O where
+        State := $S
+        init := ($(← d.app `init)).eval
+        answer := fun j => match j with $alts:matchAlt*))
   emit (← `(command|
     theorem $(mkIdent (N ++ `State_eq)) $(d.binders)* : ($(← refTo (d.ns ++ d.N) d.args)).State = $S := rfl))
   for (nm, port, rhs) in eqs do

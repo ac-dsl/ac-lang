@@ -109,6 +109,12 @@ example : AC.Converter (C := KlPMF) (QBOX.H).iface (QCHAN.H).iface := send
 example := QBOX.State_eq
 example := send.bob.State_eq
 
+/-- A converter between hybrid faces is data (`N.hconv`), its fields with it, and the converter is
+the data's. -/
+example : ACLang.HConv (C := KlPMF) QBOX.B QCHAN.B := send.bob.hconv
+example : send.bob = send.bob.hconv.conv := rfl
+example : send.bob.hconv.Ts = [ACLang.RegTy.of Nat] := rfl
+
 -- A classical value of the body (here a state field) as the argument of an operation.
 protocol sendIf where
   assumes box : QBOX

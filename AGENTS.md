@@ -179,7 +179,10 @@ For proofs about worlds with quantum data (`../ac-quantum/plans/hybrid-proofs.md
 - contexts are joined by the reducible `++ᶜ` (`capp`), not `List.append`, so that generated shapes match lemmas;
 - at a hybrid port the classical part is a list of registers, `QIface.Q j : List (RegTy C)`: none for `Unit`,
   one otherwise. Questions and answers are read and written by `readAll`/`writeAll`, like the fields
-  (`answerH`, `finishH`, `QCode.askQ`). Classical (`CIface`) ports are unchanged.
+  (`answerH`, `finishH`, `QCode.askQ`). Classical (`CIface`) ports are unchanged;
+- declarations are data: a hybrid resource is `N.hres : HRes I` and `N.res := N.hres.res`; a converter from one
+  hybrid face to another, with a handler at every port, is `N.hconv : HConv I J` and `N := N.hconv.conv`
+  (`ACLang/Quantum/Hybrid.lean`). General theorems quantify over the data (ac-helpers `Target/InterpRun`, `Target/Leaf`).
 
 ## Findings from ac-quantum and ac-bb84 (2026-11-05)
 

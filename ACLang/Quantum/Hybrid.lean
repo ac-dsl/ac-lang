@@ -102,4 +102,25 @@ fields; a step reads the question's and the fields' registers, runs the handler,
   step j := (QCode.answerH (I.Q j) (I.QIn j) R.qf R.Ts fun q v =>
     QCode.outH (I.QOut j) R.qf R.Ts (I.A j) (R.handle j q v)).eval
 
+/-- **A converter between hybrid faces, as data**: as `HRes`, its handlers code that asks the inner
+face. The language emits one (`N.hconv`) for each converter from one hybrid face to another, every
+port with a handler, and the converter is `N.hconv.conv`. -/
+structure HConv (I J : QIface C) where
+  /-- The classical fields' registers. -/
+  Ts : List (RegTy C)
+  /-- The quantum fields. -/
+  qf : List C
+  /-- The state, prepared. -/
+  init : 𝟙_ C ⟶ ctx (regs Ts ++ᶜ qf)
+  /-- The handler at each port of the outer face. -/
+  handle : (j : J.Port) → Vals (J.Q j) → Vals Ts →
+    QCode I.iface (J.QIn j ++ᶜ qf) (J.QOut j ++ᶜ qf) (Vals (J.A j) × Vals Ts)
+
+/-- The converter a hybrid converter's data stand for, its answers as a resource's steps. -/
+@[reducible] def HConv.conv {I J : QIface C} (Y : HConv I J) : Converter I.iface J.iface where
+  State := ctx (regs Y.Ts ++ᶜ Y.qf)
+  init := Y.init
+  answer j := QCode.answerH (J.Q j) (J.QIn j) Y.qf Y.Ts fun q v =>
+    QCode.outH (J.QOut j) Y.qf Y.Ts (J.A j) (Y.handle j q v)
+
 end ACLang
