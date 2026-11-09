@@ -12,6 +12,7 @@ whose faces are hybrid, or that holds quantum data, is compiled with the context
 (`ACLang.Target.Context`), not as classical code.
 -/
 import ACLang.Target.Registers
+import ACLang.Target.Code
 
 universe v u
 

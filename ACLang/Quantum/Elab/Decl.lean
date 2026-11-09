@@ -50,7 +50,9 @@ def DeclCtx.emitInitQ (d : DeclCtx) (qfs : Array (Field × Bool)) (env : QEnv) :
   emit (← `(command|
     noncomputable def $(mkIdent (d.N ++ `init)) $(d.binders)* :
         AC.Prog (AC.Interface.empty (C := $(d.M))) (CategoryTheory.MonoidalCategoryStruct.tensorUnit $(d.M)) $S :=
-      $(← genInitQ d.M qfs env.clFields 0 #[])))
+      ACLang.QCode.toProg $(← genInitQ d.M qfs env.clFields 0 #[]) fun vals =>
+        AC.Prog.ret (ACLang.writeAll [] $(← listOf d.M (env.qFields.map (·.obj)))
+          $(← regTysOf d.M env.clFields) vals)))
   return S
 
 /-- The quantum values a pattern binds, with the payload's quantum parts, before the quantum fields. -/

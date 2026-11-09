@@ -1,0 +1,137 @@
+/-
+# Quantum code as Lean data
+
+Classical code is `Eff`, a free monad: a handler's body is data, compiled once into the core, and what
+compiled code does is proved once, by induction on the data. **Code that holds quantum data is `QCode`**:
+the same idea, with the quantum values the code holds as part of its type.
+
+`QCode P Γ Δ α` is code that starts holding the quantum values `Γ` (a list of objects, as in
+`ACLang.Target.Context`), ends holding `Δ`, asks questions of `P`, and returns a classical value of `α`.
+There is one constructor for each statement of a body — prepare, apply, measure, drop, rearrange,
+draw, ask — and the classical values it computes with are Lean's: a continuation `X → QCode …` for
+what is measured, drawn or answered.
+
+`QCode.toProg` compiles it into the core's programs, with the context combinators; each constructor
+compiles to one combinator (`toProg_op`, …), so the generated code is a short chain of constructors
+with every context in its type, and a proof about it rewrites with one equation per constructor.
+-/
+import ACLang.Target.Registers
+import ACLang.Target.Sample
+
+universe v u
+
+namespace ACLang
+
+open CategoryTheory MonoidalCategory AC
+
+variable {C : Type u} [Category.{v} C] [MonoidalCategory C] [SymmetricCategory C] [Model C]
+  [Classical C]
+
+/-- **Quantum code**: from the quantum values `Γ` held at the start to `Δ` held at the end, asking
+`P`, with a classical result in `α`. -/
+inductive QCode (P : Interface C) : List C → List C → Type → Type (max u v 1)
+  /-- Done, with a result. -/
+  | done {Δ : List C} {α : Type} (a : α) : QCode P Δ Δ α
+  /-- Draw uniformly, and continue with what was drawn. -/
+  | sample {Γ Δ : List C} {α : Type} (X : Type) [Fintype X] [Nonempty X] [CanHold C X]
+      (k : X → QCode P Γ Δ α) : QCode P Γ Δ α
+  /-- Prepare a new quantum value at a position. -/
+  | prep {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) {A : C} (p : 𝟙_ C ⟶ A)
+      (k : QCode P (Γ₁ ++ A :: Γ₂) Δ α) : QCode P (Γ₁ ++ Γ₂) Δ α
+  /-- Apply an operation to the quantum value at a position. -/
+  | op {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) {A B : C} (f : A ⟶ B)
+      (k : QCode P (Γ₁ ++ B :: Γ₂) Δ α) : QCode P (Γ₁ ++ A :: Γ₂) Δ α
+  /-- Look at the register at a position, and continue with its value. -/
+  | look {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) (X : Type) [CanHold C X]
+      (k : X → QCode P (Γ₁ ++ Γ₂) Δ α) : QCode P (Γ₁ ++ reg C X :: Γ₂) Δ α
+  /-- Discard the quantum value at a position. -/
+  | drop {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) (A : C)
+      (k : QCode P (Γ₁ ++ Γ₂) Δ α) : QCode P (Γ₁ ++ A :: Γ₂) Δ α
+  /-- Bring the quantum value at a position to the front. -/
+  | front {Δ : List C} {α : Type} (Γ₁ : List C) (A : C) (Γ₂ : List C)
+      (k : QCode P (A :: (Γ₁ ++ Γ₂)) Δ α) : QCode P (Γ₁ ++ A :: Γ₂) Δ α
+  /-- Join two adjacent quantum values into one object. -/
+  | pair {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) (A B : C)
+      (k : QCode P (Γ₁ ++ (A ⊗ B) :: Γ₂) Δ α) : QCode P (Γ₁ ++ A :: B :: Γ₂) Δ α
+  /-- Ask a question at a classical port, and continue with the answer. -/
+  | askC {Γ Δ : List C} {α : Type} (i : P.Port) (X U : Type) [CanHold C X] [CanHold C U] (q : X)
+      (eIn : P.In i ≅ reg C X) (eOut : P.Out i ≅ reg C U) (k : U → QCode P Γ Δ α) :
+      QCode P Γ Δ α
+  /-- Ask a question at a hybrid port: the quantum values `Γq` at the front go with it, and the
+  quantum values of the answer, `Γo`, come back in front of the rest `Γr`. -/
+  | askQ {Δ : List C} {α : Type} (Γq Γr Γo : List C) (i : P.Port) (X U : Type) [CanHold C X]
+      [CanHold C U] (q : X) (eIn : P.In i ≅ ctx (reg C X :: Γq)) (eOut : P.Out i ≅ ctx (reg C U :: Γo))
+      (k : U → QCode P (Γo ++ Γr) Δ α) : QCode P (Γq ++ Γr) Δ α
+
+namespace QCode
+
+variable {P : Interface C}
+
+/-- **Compile quantum code**, `k` being the program for what follows it. -/
+def toProg {Γ Δ : List C} {α : Type} {B : C} :
+    QCode P Γ Δ α → (α → Prog P (ctx Δ) B) → Prog P (ctx Γ) B
+  | .done a, κ => κ a
+  | @sample _ _ _ _ _ _ _ _ _ _ X _ _ _ k, κ => sampleAt X _ fun x => (k x).toProg κ
+  | .prep Γ₁ Γ₂ p k, κ => .precomp (intro Γ₁ Γ₂ p) (k.toProg κ)
+  | .op Γ₁ Γ₂ f k, κ => .precomp (mapAt Γ₁ Γ₂ f) (k.toProg κ)
+  | @look _ _ _ _ _ _ _ _ _ Γ₁ Γ₂ X _ k, κ => caseAt X Γ₁ Γ₂ fun x => (k x).toProg κ
+  | .drop Γ₁ Γ₂ A k, κ => .precomp (dropAt Γ₁ Γ₂ A) (k.toProg κ)
+  | .front Γ₁ A Γ₂ k, κ => .precomp (toFront Γ₁ A Γ₂).hom (k.toProg κ)
+  | .pair Γ₁ Γ₂ A B k, κ => .precomp (pairAt Γ₁ Γ₂ A B).hom (k.toProg κ)
+  | @askC _ _ _ _ _ _ _ Γ _ _ i _ U _ _ q eIn eOut k, κ =>
+      .precomp (intro [] Γ (Register.point q) ≫ (eIn.inv ▷ ctx Γ))
+        (callAt i Γ (.precomp (eOut.hom ▷ ctx Γ) (caseAt U [] Γ fun u => (k u).toProg κ)))
+  | @askQ _ _ _ _ _ _ _ _ _ Γq Γr Γo i X U _ _ q eIn eOut k, κ =>
+      .precomp ((appendIso Γq Γr).hom ≫ intro [] (ctx Γq :: Γr) (Register.point q) ≫
+          (pairAt [] Γr (reg C X) (ctx Γq)).hom ≫ (eIn.inv ▷ ctx Γr))
+        (callAt i Γr (.precomp ((eOut.hom ▷ ctx Γr) ≫ (appendIso (reg C U :: Γo) Γr).inv)
+          (caseAt U [] (Γo ++ Γr) fun u => (k u).toProg κ)))
+
+/-- **Measure** the quantum value at a position: apply the map into a register, then look at it. -/
+abbrev meas {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) {A : C} (X : Type) [CanHold C X]
+    (f : A ⟶ reg C X) (k : X → QCode P (Γ₁ ++ Γ₂) Δ α) : QCode P (Γ₁ ++ A :: Γ₂) Δ α :=
+  .op Γ₁ Γ₂ f (.look Γ₁ Γ₂ X k)
+
+/-- A classical loop: run `body` on each element of `xs` in turn, threading a classical state, then
+continue with `done`. -/
+def forEach {Γ Δ : List C} {α X S : Type} (xs : List X) (s : S)
+    (body : X → S → (S → QCode P Γ Δ α) → QCode P Γ Δ α) (done : S → QCode P Γ Δ α) :
+    QCode P Γ Δ α :=
+  match xs with
+  | [] => done s
+  | x :: xs => body x s fun s' => forEach xs s' body done
+
+/-! ## Bind -/
+
+/-- Code, then code that depends on its result. -/
+def bind {Γ Δ Θ : List C} {α β : Type} : QCode P Γ Δ α → (α → QCode P Δ Θ β) → QCode P Γ Θ β
+  | .done a, f => f a
+  | @sample _ _ _ _ _ _ _ _ _ _ X _ _ _ k, f => .sample X fun x => (k x).bind f
+  | .prep Γ₁ Γ₂ p k, f => .prep Γ₁ Γ₂ p (k.bind f)
+  | .op Γ₁ Γ₂ g k, f => .op Γ₁ Γ₂ g (k.bind f)
+  | @look _ _ _ _ _ _ _ _ _ Γ₁ Γ₂ X _ k, f => .look Γ₁ Γ₂ X fun x => (k x).bind f
+  | .drop Γ₁ Γ₂ A k, f => .drop Γ₁ Γ₂ A (k.bind f)
+  | .front Γ₁ A Γ₂ k, f => .front Γ₁ A Γ₂ (k.bind f)
+  | .pair Γ₁ Γ₂ A B k, f => .pair Γ₁ Γ₂ A B (k.bind f)
+  | @askC _ _ _ _ _ _ _ _ _ _ i X U _ _ q eIn eOut k, f => .askC i X U q eIn eOut fun u => (k u).bind f
+  | @askQ _ _ _ _ _ _ _ _ _ Γq Γr Γo i X U _ _ q eIn eOut k, f => .askQ Γq Γr Γo i X U q eIn eOut fun u => (k u).bind f
+
+/-- **Compiling commutes with bind.** -/
+theorem toProg_bind {Γ Δ Θ : List C} {α β : Type} {B : C} (c : QCode P Γ Δ α)
+    (f : α → QCode P Δ Θ β) (κ : β → Prog P (ctx Θ) B) :
+    (c.bind f).toProg κ = c.toProg fun a => (f a).toProg κ := by
+  induction c with
+  | done a => rfl
+  | sample X k ih => simp only [bind, toProg, ih]
+  | prep Γ₁ Γ₂ p k ih => simp only [bind, toProg, ih]
+  | op Γ₁ Γ₂ g k ih => simp only [bind, toProg, ih]
+  | look Γ₁ Γ₂ X k ih => simp only [bind, toProg, ih]
+  | drop Γ₁ Γ₂ A k ih => simp only [bind, toProg, ih]
+  | front Γ₁ A Γ₂ k ih => simp only [bind, toProg, ih]
+  | pair Γ₁ Γ₂ A B k ih => simp only [bind, toProg, ih]
+  | askC i X U q eIn eOut k ih => simp only [bind, toProg, ih]
+  | askQ Γq Γr Γo i X U q eIn eOut k ih => simp only [bind, toProg, ih]
+
+end QCode
+
+end ACLang

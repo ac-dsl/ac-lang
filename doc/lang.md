@@ -599,7 +599,7 @@ structure QIface where
   [canQ : ∀ i, CanHold C (Q i)]
   [canA : ∀ i, CanHold C (A i)]
 ```
-<sub>`ACLang.QIface` — ACLang/Quantum/Hybrid.lean:25</sub>
+<sub>`ACLang.QIface` — ACLang/Quantum/Hybrid.lean:26</sub>
 
 Two kinds of data are kept apart. **Classical data is Lean**: the state's classical fields are read
 on entry and written back at `reply`, a classical answer or measurement outcome is looked at as it
