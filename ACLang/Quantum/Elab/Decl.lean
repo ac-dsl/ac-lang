@@ -83,6 +83,7 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
   let S ← d.emitInitQ qfs env0
   -- the rules: tried in order, a guarded one falling through to the next
   let mut alts : Array (TSyntax ``matchAlt) := #[]
+  let mut eqs : Array (Name × Term × Term) := #[]
   for h : fi in [0:faces.size] do
     let f := faces[fi]
     for q in f.questions do
@@ -99,13 +100,19 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
           match r.guard, next with
           | some g, some next => `(if $g then $body else $next)
           | _, _ => pure body) <&> (·.get!)
-      alts := alts.push (← `(matchAltExpr| | $(← resourcePort it.honest.size fi f q) => ($prog).eval))
+      let port ← resourcePort it.honest.size fi f q
+      eqs := eqs.push (Name.mkSimple s!"step_{f.name}_{q.tag}", port, ← `(($prog).eval))
+      alts := alts.push (← `(matchAltExpr| | $port => ($prog).eval))
   if alts.isEmpty then alts := alts.push (← `(matchAltExpr| | j => nomatch j))
   emit (← `(command|
     noncomputable def $(mkIdent (d.N ++ `res)) $(d.binders)* : AC.Resource (C := $M) ($O).iface where
       State := $S
       init := ($(← d.app `init)).eval
       step := fun j => match j with $alts:matchAlt*))
+  -- one equation per port, so that a proof rewrites a step to its body without unfolding the resource
+  for (nm, port, rhs) in eqs do
+    emit (← `(command|
+      theorem $(mkIdent (d.N ++ nm)) $(d.binders)* : ($(← d.app `res)).step $port = $rhs := rfl))
   d.emitSystem `ACLang.QIface H E stx
   modifyEnv (quantumExt.addEntry · (d.ns ++ d.N, ()))
 
@@ -127,6 +134,7 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     { M, params, Γ := #[], qFields, clFields := cl, answer := {}, hybridOut := false, inner? := some I }
   let S ← d.emitInitQ qfs env0
   let mut alts : Array (TSyntax ``matchAlt) := #[]
+  let mut eqs : Array (Name × Term × Term) := #[]
   for (l, h) in answered do
     let ask (addr : Syntax) : CommandElabM (Option Ask) := do
       let some l' ← inner.resolve addr addr.getId.components h.party | return none
@@ -138,6 +146,7 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     let prog ← withRef h.stx <| wrapQ env l.hybrid pay fun v => do
       let (c, qn) ← pay.split (optArg h.stx[2]!) h.stx
       `(let $c:term := $v; $(← genQ { env with Γ := bindQ pay qn qFields } body.toList none))
+    eqs := eqs.push (Name.mkSimple s!"answer_{l.path}", l.port, prog)
     alts := alts.push (← `(matchAltExpr| | $(l.port) => $prog))
   -- `skip`: answered with the answer type's `default`
   for l in missing do
@@ -153,5 +162,8 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
       State := $S
       init := ($(← d.app `init)).eval
       answer := fun j => match j with $alts:matchAlt*))
+  for (nm, port, rhs) in eqs do
+    emit (← `(command|
+      theorem $(mkIdent (N ++ nm)) $(d.binders)* : ($(← refTo (d.ns ++ d.N) d.args)).answer $port = $rhs := rfl))
 
 end ACLang.Elab

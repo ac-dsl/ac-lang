@@ -118,6 +118,30 @@ def finishH (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U] (u :
     ctx (qa ++ qf) ⟶ ctx (reg C U :: qa) ⊗ ctx (regs Ts ++ qf) :=
   finish qa qf Ts u vs ≫ (appendIso (reg C U :: qa) (regs Ts ++ qf)).hom
 
+/-- **Compile a body**: the code, then the closing morphism. -/
+def out {P : Interface C} {Γ : List C} (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U]
+    (c : QCode P Γ (qa ++ qf) (U × Vals Ts)) : Prog P (ctx Γ) (reg C U ⊗ ctx (qa ++ (regs Ts ++ qf))) :=
+  c.toProg fun r => .ret (finish qa qf Ts r.1 r.2)
+
+/-- The same, at a hybrid port. -/
+def outH {P : Interface C} {Γ : List C} (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U]
+    (c : QCode P Γ (qa ++ qf) (U × Vals Ts)) :
+    Prog P (ctx Γ) (ctx (reg C U :: qa) ⊗ ctx (regs Ts ++ qf)) :=
+  c.toProg fun r => .ret (finishH qa qf Ts r.1 r.2)
+
+/-- **The program answering a question at a classical port**: look at the question, read the classical
+fields, and run the body on their values. -/
+def answerC {P : Interface C} (Q : Type) [CanHold C Q] (qf : List C) (Ts : List (RegTy C)) {B : C}
+    (body : Q → Vals Ts → Prog P (ctx qf) B) : Prog P (reg C Q ⊗ ctx (regs Ts ++ qf)) B :=
+  caseAt Q [] (regs Ts ++ qf) fun q => readAll [] qf Ts fun v => body q v
+
+/-- The same at a hybrid port: the question's quantum values `qin` are at the front of the context. -/
+def answerH {P : Interface C} (Q : Type) [CanHold C Q] (qin qf : List C) (Ts : List (RegTy C)) {B : C}
+    (body : Q → Vals Ts → Prog P (ctx (qin ++ qf)) B) :
+    Prog P (ctx (reg C Q :: qin) ⊗ ctx (regs Ts ++ qf)) B :=
+  .precomp (join (reg C Q :: qin) (regs Ts ++ qf)).hom
+    (caseAt Q [] (qin ++ (regs Ts ++ qf)) fun q => readAll qin qf Ts fun v => body q v)
+
 /-! ## Bind -/
 
 /-- Code, then code that depends on its result. -/

@@ -513,20 +513,17 @@ def wrapQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (body : Term → Comm
     CommandElabM Term := do
   let M := env.M
   let qin ← listOf M payload.qus
-  let st ← stateList env
   let qf ← listOf M (env.qFields.map (·.obj))
   let Ts ← regTysOf M env.clFields
-  let (qa, U) := (← listOf M env.answer.qus, ← env.answer.clTy)
-  let r ← fresh
-  let fin ← if env.hybridOut then
-      `(fun $r:ident => AC.Prog.ret (ACLang.QCode.finishH $qa $qf $Ts (Prod.fst $r : $U) (Prod.snd $r)))
-    else `(fun $r:ident => AC.Prog.ret (ACLang.QCode.finish $qa $qf $Ts (Prod.fst $r : $U) (Prod.snd $r)))
+  let qa ← listOf M env.answer.qus
   let v ← fresh
-  let inner ← `(ACLang.readAll $qin $qf $Ts fun $(← tupleOf (env.clFields.map (·.pat))):term =>
-    ACLang.QCode.toProg $(← body v) $fin)
-  let looked ← `(ACLang.caseAt $(← payload.clTy) [] ($qin ++ $st) fun $v:ident => $inner)
-  if hybridIn then `(AC.Prog.precomp (ACLang.join (AC.reg $M $(← payload.clTy) :: $qin) $st).hom $looked)
-  else pure looked
+  let tup ← tupleOf (env.clFields.map (·.pat))
+  let Q ← payload.clTy
+  let out ← if env.hybridOut then `(ACLang.QCode.outH $qa $qf $Ts) else `(ACLang.QCode.out $qa $qf $Ts)
+  if hybridIn then
+    `(ACLang.QCode.answerH $Q $qin $qf $Ts fun $v:ident $tup:term => $out $(← body v))
+  else
+    `(ACLang.QCode.answerC $Q $qf $Ts fun $v:ident $tup:term => $out $(← body v))
 
 /-- Prepare the state, as quantum code: classical fields as Lean values, quantum fields by their
 preparations. -/
