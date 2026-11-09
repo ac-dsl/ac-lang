@@ -79,4 +79,27 @@ def QIface.sumRelabel (I J : QIface C) : Relabel (I.sum J).iface (I.iface ⊕ᵢ
     | .inl i => R.step (.inl i)
     | .inr j => R.step (.inr j)
 
+/-- **A hybrid resource, as data**: the registers of its classical fields, its quantum fields, the
+preparation of its state, and at each port the handler, from the question's classical part and the
+fields' values to quantum code. The language emits one (`N.hres`) for each resource holding quantum
+data, and the resource is `N.hres.res`: proofs state facts about the data, the core reads the resource. -/
+structure HRes (I : QIface C) where
+  /-- The classical fields' registers. -/
+  Ts : List (RegTy C)
+  /-- The quantum fields. -/
+  qf : List C
+  /-- The state, prepared. -/
+  init : 𝟙_ C ⟶ ctx (regs Ts ++ᶜ qf)
+  /-- The handler at each port. -/
+  handle : (j : I.Port) → Vals (I.Q j) → Vals Ts →
+    QCode (Interface.empty (C := C)) (I.QIn j ++ᶜ qf) (I.QOut j ++ᶜ qf) (Vals (I.A j) × Vals Ts)
+
+/-- The resource a hybrid resource's data stand for: its state the fields' registers then its quantum
+fields; a step reads the question's and the fields' registers, runs the handler, writes them back. -/
+@[reducible] def HRes.res {I : QIface C} (R : HRes I) : Resource I.iface where
+  State := ctx (regs R.Ts ++ᶜ R.qf)
+  init := R.init
+  step j := (QCode.answerH (I.Q j) (I.QIn j) R.qf R.Ts fun q v =>
+    QCode.outH (I.QOut j) R.qf R.Ts (I.A j) (R.handle j q v)).eval
+
 end ACLang

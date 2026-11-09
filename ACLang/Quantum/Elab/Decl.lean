@@ -114,13 +114,18 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
       let prog ← answerQ env true pay (← d.app hn)
       let port ← resourcePort it.honest.size fi f q
       eqs := eqs.push (Name.mkSimple s!"step_{f.name}_{q.tag}", port, ← `(($prog).eval))
-      alts := alts.push (← `(matchAltExpr| | $port => ($prog).eval))
+      alts := alts.push (← `(matchAltExpr| | $port => $(← d.app hn)))
   if alts.isEmpty then alts := alts.push (← `(matchAltExpr| | j => nomatch j))
+  -- the resource as data (`N.hres`), and the resource it stands for (`N.res`)
   emit (← `(command|
-    @[reducible] noncomputable def $(mkIdent (d.N ++ `res)) $(d.binders)* : AC.Resource (C := $M) ($O).iface where
-      State := $S
+    @[reducible] noncomputable def $(mkIdent (d.N ++ `hres)) $(d.binders)* : ACLang.HRes ($O) where
+      Ts := $(← d.app `Fields)
+      qf := $(← d.app `QFields)
       init := ($(← d.app `init)).eval
-      step := fun j => match j with $alts:matchAlt*))
+      handle := fun j => match j with $alts:matchAlt*))
+  emit (← `(command|
+    @[reducible] noncomputable def $(mkIdent (d.N ++ `res)) $(d.binders)* : AC.Resource (C := $M) ($O).iface :=
+      ($(← d.app `hres)).res))
   -- its state, as an equation, so that a proof can name it without unfolding the resource
   emit (← `(command| theorem $(mkIdent (d.N ++ `State_eq)) $(d.binders)* : ($(← d.app `res)).State = $S := rfl))
   -- one equation per port, so that a proof rewrites a step to its body without unfolding the resource
