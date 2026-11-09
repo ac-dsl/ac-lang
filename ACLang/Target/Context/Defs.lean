@@ -57,6 +57,18 @@ shape would need `erw`. -/
 
 @[inherit_doc] infixl:65 " ++ᶜ " => capp
 
+omit [Category.{v} C] [MonoidalCategory C] in
+theorem capp_assoc (Γ₁ Γ₂ Γ₃ : List C) : (Γ₁ ++ᶜ Γ₂) ++ᶜ Γ₃ = Γ₁ ++ᶜ (Γ₂ ++ᶜ Γ₃) := by
+  induction Γ₁ with
+  | nil => rfl
+  | cons A Γ₁ ih => exact congrArg (A :: ·) ih
+
+omit [Category.{v} C] [MonoidalCategory C] in
+@[simp] theorem capp_nil_right (Γ : List C) : Γ ++ᶜ [] = Γ := by
+  induction Γ with
+  | nil => rfl
+  | cons A Γ ih => exact congrArg (A :: ·) ih
+
 /-- A context cut in two. -/
 def appendIso : (Γ₁ Γ₂ : List C) → ctx (Γ₁ ++ᶜ Γ₂) ≅ ctx Γ₁ ⊗ ctx Γ₂
   | [], Γ₂ => (λ_ (ctx Γ₂)).symm

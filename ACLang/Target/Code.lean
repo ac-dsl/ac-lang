@@ -53,6 +53,9 @@ inductive QCode (P : Interface C) : List C → List C → Type → Type (max u v
   /-- Join two adjacent quantum values into one object. -/
   | pair {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) (A B : C)
       (k : QCode P (Γ₁ ++ᶜ (A ⊗ B) :: Γ₂) Δ α) : QCode P (Γ₁ ++ᶜ A :: B :: Γ₂) Δ α
+  /-- Rearrange the context along an isomorphism (the language does not emit it: substituting one
+  program into another does, to move values and to reindex contexts). -/
+  | iso {Γ Γ' Δ : List C} {α : Type} (e : ctx Γ ≅ ctx Γ') (k : QCode P Γ' Δ α) : QCode P Γ Δ α
   /-- Ask a question at a classical port, and continue with the answer. -/
   | askC {Γ Δ : List C} {α : Type} (i : P.Port) (X U : Type) [CanHold C X] [CanHold C U] (q : X)
       (eIn : P.In i ≅ reg C X) (eOut : P.Out i ≅ reg C U) (k : U → QCode P Γ Δ α) :
@@ -79,6 +82,7 @@ def toProg {Γ Δ : List C} {α : Type} {B : C} :
   | .drop Γ₁ Γ₂ A k, κ => .precomp (dropAt Γ₁ Γ₂ A) (k.toProg κ)
   | .front Γ₁ A Γ₂ k, κ => .precomp (toFront Γ₁ A Γ₂).hom (k.toProg κ)
   | .pair Γ₁ Γ₂ A B k, κ => .precomp (pairAt Γ₁ Γ₂ A B).hom (k.toProg κ)
+  | .iso e k, κ => .precomp e.hom (k.toProg κ)
   | @askC _ _ _ _ _ _ _ Γ _ _ i _ U _ _ q eIn eOut k, κ =>
       .precomp (intro [] Γ (Register.point q) ≫ (eIn.inv ▷ ctx Γ))
         (callAt i Γ (.precomp (eOut.hom ▷ ctx Γ) (caseAt U [] Γ fun u => (k u).toProg κ)))
@@ -157,6 +161,7 @@ def bind {Γ Δ Θ : List C} {α β : Type} : QCode P Γ Δ α → (α → QCode
   | .drop Γ₁ Γ₂ A k, f => .drop Γ₁ Γ₂ A (k.bind f)
   | .front Γ₁ A Γ₂ k, f => .front Γ₁ A Γ₂ (k.bind f)
   | .pair Γ₁ Γ₂ A B k, f => .pair Γ₁ Γ₂ A B (k.bind f)
+  | .iso e k, f => .iso e (k.bind f)
   | @askC _ _ _ _ _ _ _ _ _ _ i X U _ _ q eIn eOut k, f => .askC i X U q eIn eOut fun u => (k u).bind f
   | @askQ _ _ _ _ _ _ _ _ _ Γq Γr Γo i Xs Us q eIn eOut k, f =>
       .askQ Γq Γr Γo i Xs Us q eIn eOut fun u => (k u).bind f
@@ -174,6 +179,7 @@ theorem toProg_bind {Γ Δ Θ : List C} {α β : Type} {B : C} (c : QCode P Γ �
   | drop Γ₁ Γ₂ A k ih => simp only [bind, toProg, ih]
   | front Γ₁ A Γ₂ k ih => simp only [bind, toProg, ih]
   | pair Γ₁ Γ₂ A B k ih => simp only [bind, toProg, ih]
+  | iso e k ih => simp only [bind, toProg, ih]
   | askC i X U q eIn eOut k ih => simp only [bind, toProg, ih]
   | askQ Γq Γr Γo i Xs Us q eIn eOut k ih => simp only [bind, toProg, ih]
 
