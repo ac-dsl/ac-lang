@@ -91,7 +91,7 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
       let (pay, ans) := (← shapeOf M params q.payload, ← shapeOf M params q.answer)
       let env := { env0 with answer := ans }
       let (rs, covered) ← rulesFor f.name rs q
-      let prog ← withRef q.ref <| wrapQ env true pay fun v => do
+      let (hty, hfn) ← withRef q.ref <| handlerQ env pay (← `(AC.Interface.empty (C := $M))) fun v => do
         let last ← if covered then pure none
           else some <$> genReplyCore { env with Γ := env.Γ ++ qFields } q.ref (← `(())) #[]
         rs.foldrM (init := last) (fun r next => do
@@ -100,6 +100,10 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
           match r.guard, next with
           | some g, some next => `(if $g then $body else $next)
           | _, _ => pure body) <&> (·.get!)
+      -- the handler of this port, a definition of its own
+      let hn := Name.mkSimple s!"handle_{f.name}_{q.tag}"
+      emit (← `(command| noncomputable def $(mkIdent (d.N ++ hn)) $(d.binders)* : $hty := $hfn))
+      let prog ← answerQ env true pay (← d.app hn)
       let port ← resourcePort it.honest.size fi f q
       eqs := eqs.push (Name.mkSimple s!"step_{f.name}_{q.tag}", port, ← `(($prog).eval))
       alts := alts.push (← `(matchAltExpr| | $port => ($prog).eval))
@@ -143,10 +147,13 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     let (pay, ans) ← shapes l
     let env := { env0 with answer := ans, hybridOut := l.hybrid, ask? := some ask }
     let body := bodyStmts h.stx[4]!
-    let prog ← withRef h.stx <| wrapQ env l.hybrid pay fun v => do
+    let (hty, hfn) ← withRef h.stx <| handlerQ env pay I fun v => do
       let (c, qn) ← pay.split (optArg h.stx[2]!) h.stx
       `(let $c:term := $v; $(← genQ { env with Γ := bindQ pay qn qFields } body.toList none))
-    eqs := eqs.push (Name.mkSimple s!"answer_{l.path}", l.port, prog)
+    let hn := Name.mkSimple ("handle_" ++ "_".intercalate (l.path.map toString))
+    emit (← `(command| noncomputable def $(mkIdent (N ++ hn)) $(d.binders)* : $hty := $hfn))
+    let prog ← answerQ env l.hybrid pay (← d.app hn)
+    eqs := eqs.push (Name.mkSimple ("answer_" ++ "_".intercalate (l.path.map toString)), l.port, prog)
     alts := alts.push (← `(matchAltExpr| | $(l.port) => $prog))
   -- `skip`: answered with the answer type's `default`
   for l in missing do

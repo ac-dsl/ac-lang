@@ -49,11 +49,11 @@ resource QBOX where
     reply E.Saw b
 -- #endregion
 
-unseal QBOX.res in
+unseal QBOX.res QBOX.handle_E_Peek in
 /-- Eve's peek measures what is held, and prepares it afresh; the count is untouched. -/
 example (k : ℕ) (b : Bool) :
     kernel (QBOX.res.step (.inr .Peek)) (((), ()), (k, (b, ()))) = PMF.pure ((b, ()), (k, (true, ()))) := by
-  simp [QBOX.res, ACLang.QCode.answerH, ACLang.QCode.outH, ACLang.QCode.toProg, ACLang.QCode.finish, ACLang.QCode.finishH, ACLang.caseAt, ACLang.writeAll, ACLang.intro, ACLang.join, ACLang.split,
+  simp [QBOX.res, QBOX.handle_E_Peek, ACLang.QCode.answerH, ACLang.QCode.outH, ACLang.QCode.toProg, ACLang.QCode.finish, ACLang.QCode.finishH, ACLang.caseAt, ACLang.writeAll, ACLang.intro, ACLang.join, ACLang.split,
     ACLang.appendIso, ACLang.mapAt, AC.Prog.eval, AC.Prog.precomp, meas, prep, PMF.pure_bind]
   exact (PMF.pure_bind _ _).trans (PMF.pure_bind _ _)
 

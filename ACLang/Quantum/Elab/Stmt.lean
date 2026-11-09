@@ -506,24 +506,44 @@ end
 
 /-! ## Around a body -/
 
-/-- The program answering a question, around its bodies: the question's classical part looked at, the
-classical fields read, then `body` of the classical part, compiled (`QCode.toProg`) with what finishes
-every body: the classical fields written back, the answer's classical part prepared. -/
-def wrapQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (body : Term → CommandElabM Term) :
-    CommandElabM Term := do
+/-- **A body as a handler**: the function from the question's classical part and the classical fields'
+values to quantum code, and its type. Emitted as a definition of its own (`N.handle_…`), so that a
+proof states facts about handlers, not about a step's `match`. -/
+def handlerQ (env : QEnv) (payload : Shape) (P : Term) (body : Term → CommandElabM Term) :
+    CommandElabM (Term × Term) := do
+  let M := env.M
+  let qin ← listOf M payload.qus
+  let qf ← listOf M (env.qFields.map (·.obj))
+  let Ts ← regTysOf M env.clFields
+  let (qa, U) := (← listOf M env.answer.qus, ← env.answer.clTy)
+  let Q ← payload.clTy
+  let v ← fresh
+  let tup ← tupleOf (env.clFields.map (·.pat))
+  let ty ← `($Q → ACLang.Vals $Ts → ACLang.QCode $P ($qin ++ $qf) ($qa ++ $qf) ($U × ACLang.Vals $Ts))
+  let fn ← `(fun $v:ident $tup:term => $(← body v))
+  return (ty, fn)
+
+/-- The program answering a question from its handler `h`: the question's classical part looked at, the
+classical fields read, then `h` of their values, compiled with what finishes every body. -/
+def answerQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (h : Term) : CommandElabM Term := do
   let M := env.M
   let qin ← listOf M payload.qus
   let qf ← listOf M (env.qFields.map (·.obj))
   let Ts ← regTysOf M env.clFields
   let qa ← listOf M env.answer.qus
-  let v ← fresh
-  let tup ← tupleOf (env.clFields.map (·.pat))
+  let (v, w) := (← fresh, ← fresh)
   let Q ← payload.clTy
   let out ← if env.hybridOut then `(ACLang.QCode.outH $qa $qf $Ts) else `(ACLang.QCode.out $qa $qf $Ts)
   if hybridIn then
-    `(ACLang.QCode.answerH $Q $qin $qf $Ts fun $v:ident $tup:term => $out $(← body v))
+    `(ACLang.QCode.answerH $Q $qin $qf $Ts fun $v:ident $w:ident => $out ($h $v $w))
   else
-    `(ACLang.QCode.answerC $Q $qf $Ts fun $v:ident $tup:term => $out $(← body v))
+    `(ACLang.QCode.answerC $Q $qf $Ts fun $v:ident $w:ident => $out ($h $v $w))
+
+/-- Both at once, for a body that needs no name of its own (a default answer). -/
+def wrapQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (body : Term → CommandElabM Term) :
+    CommandElabM Term := do
+  let (_, fn) ← handlerQ env payload (← `(_)) body
+  answerQ env hybridIn payload fn
 
 /-- Prepare the state, as quantum code: classical fields as Lean values, quantum fields by their
 preparations. -/
