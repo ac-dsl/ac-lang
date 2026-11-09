@@ -101,6 +101,23 @@ def forEach {Γ Δ : List C} {α X S : Type} (xs : List X) (s : S)
   | [] => done s
   | x :: xs => body x s fun s' => forEach xs s' body done
 
+/-! ## Finishing a body
+
+Every body ends by writing the classical fields back and preparing the answer's classical part: the
+same morphism for every body of a declaration, so it is a combinator, `finish`, and a proof meets one
+symbol. -/
+
+/-- **What finishes a body**: the quantum values `qa` of the answer then the quantum fields `qf` held;
+write the classical fields `Ts` holding `vs`, and prepare the answer's register holding `u`. -/
+def finish (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U] (u : U) (vs : Vals Ts) :
+    ctx (qa ++ qf) ⟶ reg C U ⊗ ctx (qa ++ (regs Ts ++ qf)) :=
+  writeAll qa qf Ts vs ≫ intro [] (qa ++ (regs Ts ++ qf)) (Register.point u)
+
+/-- The same, at a hybrid port: the answer's register and its quantum values `qa` packed together. -/
+def finishH (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U] (u : U) (vs : Vals Ts) :
+    ctx (qa ++ qf) ⟶ ctx (reg C U :: qa) ⊗ ctx (regs Ts ++ qf) :=
+  finish qa qf Ts u vs ≫ (appendIso (reg C U :: qa) (regs Ts ++ qf)).hom
+
 /-! ## Bind -/
 
 /-- Code, then code that depends on its result. -/

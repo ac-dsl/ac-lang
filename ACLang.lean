@@ -16,6 +16,7 @@ What generated code is made of (`ACLang.Target`):
 | Module | Contents |
 |---|---|
 | `ACLang.Target.Context.{Defs,Basic}` | contexts of quantum data; the program combinators / the equations that run them |
+| `ACLang.Target.Code` | quantum code as Lean data (`QCode`, indexed by the quantum values held), compiled once into the core (`QCode.toProg`); the closing morphism of a body (`finish`) |
 | `ACLang.Target.Registers` | a state's classical registers, read and written as one tuple |
 | `ACLang.Target.Sample` | uniform sampling, as a class per type, with the laws a coupling uses |
 | `ACLang.Target.Classical` | which Lean types a model can hold (`Classical`, `CanHold`): the model's own registers and draws |
@@ -37,7 +38,7 @@ converter sees them), `Decl` (what every generator shares), `Resource`, `Convert
 | Module | Contents |
 |---|---|
 | `ACLang.Quantum.Hybrid` | faces that carry quantum data (`QIface`): classical parts in a register, quantum parts beside it |
-| `ACLang.Quantum.Elab.Stmt` | bodies holding quantum data, as programs of the core |
+| `ACLang.Quantum.Elab.Stmt` | bodies holding quantum data, as `QCode` |
 | `ACLang.Quantum.Elab.Decl` | resources and converters that hold quantum data |
 
 ## Adaptive corruption

@@ -155,6 +155,22 @@ A model package (ac-classical, ac-quantum, …) must provide:
   drive the stack; their findings land in the `AGENTS.md` they concern. Old repos (`AC_DSL`,
   `AC_BB84`, `AC_Schnorr`) are reference material; BB84 is not ported.
 
+## Quantum bodies are `QCode` (2026-11-09)
+
+Bodies that hold quantum data used to be generated as nested `precomp (chain of structure maps) (caseAt …)`
+terms: heavy to elaborate (Q2) and opaque to proofs. They are now `ACLang.QCode P Γ Δ α`
+(`ACLang/Target/Code.lean`): a deep embedding, indexed by the quantum values held before (`Γ`) and after
+(`Δ`), one constructor per statement (`prep`, `op`, `look`, `drop`, `front`, `pair`, `sample`, `askC`,
+`askQ`, `done`; `meas` is `op` then `look`), classical values as Lean continuations, like `Eff`.
+`QCode.toProg` compiles it once; `QCode.finish`/`finishH` is the closing morphism every body shares;
+`toProg_bind` is proved. The generator (`Quantum/Elab/Stmt.lean`) only emits constructors, so every type is
+fixed by the constructors' indices (no unification trouble) and a proof rewrites with one equation per
+constructor. User-visible syntax and the resulting `Resource`/`Converter` types are unchanged; tests,
+`ac-quantum`, `ac-bb84` (T1, BB84's specification) pass unchanged except where a test hand-unfolds a step
+(`QCode.toProg`, `QCode.finish` join the simp set). Next, for the proofs: a named combinator for the whole
+step (read the question, read the fields, finish) and its β-law, then the hybrid simulation tool
+(`../ac-quantum/plans/hybrid-proofs.md`).
+
 ## Findings from ac-quantum and ac-bb84 (2026-11-05)
 
 Writing the quantum toys and BB84's specification on the real quantum model (`../ac-quantum`,

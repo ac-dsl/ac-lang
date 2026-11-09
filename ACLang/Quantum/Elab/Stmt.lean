@@ -518,12 +518,9 @@ def wrapQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (body : Term → Comm
   let Ts ← regTysOf M env.clFields
   let (qa, U) := (← listOf M env.answer.qus, ← env.answer.clTy)
   let r ← fresh
-  let write ← `(CategoryTheory.CategoryStruct.comp (ACLang.writeAll $qa $qf $Ts (Prod.snd $r))
-    (ACLang.intro [] ($qa ++ $st) (AC.Register.point (C := $M) ((Prod.fst $r) : $U))))
   let fin ← if env.hybridOut then
-      `(fun $r:ident => AC.Prog.ret (CategoryTheory.CategoryStruct.comp $write
-        (ACLang.appendIso (AC.reg $M $U :: $qa) $st).hom))
-    else `(fun $r:ident => AC.Prog.ret $write)
+      `(fun $r:ident => AC.Prog.ret (ACLang.QCode.finishH $qa $qf $Ts (Prod.fst $r : $U) (Prod.snd $r)))
+    else `(fun $r:ident => AC.Prog.ret (ACLang.QCode.finish $qa $qf $Ts (Prod.fst $r : $U) (Prod.snd $r)))
   let v ← fresh
   let inner ← `(ACLang.readAll $qin $qf $Ts fun $(← tupleOf (env.clFields.map (·.pat))):term =>
     ACLang.QCode.toProg $(← body v) $fin)
