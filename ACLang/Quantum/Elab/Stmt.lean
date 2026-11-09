@@ -17,7 +17,7 @@ of the model — compiles each body to a program of the core, written with the c
 among the arguments, in order. Its result is classical exactly when the morphism lands in a register:
 a measurement. One that takes no quantum value is a preparation.
 
-The state of such a declaration is `ctx (regs Ts ++ Q)`: its classical fields' registers, then its
+The state of such a declaration is `ctx (regs Ts ++ᶜ Q)`: its classical fields' registers, then its
 quantum fields. A question at a hybrid port is `ctx (reg Q :: QIn)`, at a classical one `reg Q`.
 -/
 import ACLang.Elab.Emit
@@ -209,7 +209,7 @@ def regTysOf (M : Term) (fs : Array Field) : CommandElabM Term := do
 
 /-- The registers of the classical fields, then the quantum fields: the state's objects. -/
 def stateList (env : QEnv) : CommandElabM Term := do
-  `(ACLang.regs $(← regTysOf env.M env.clFields) ++ $(← listOf env.M (env.qFields.map (·.obj))))
+  `(ACLang.regs $(← regTysOf env.M env.clFields) ++ᶜ $(← listOf env.M (env.qFields.map (·.obj))))
 
 /-- Every identifier in a piece of syntax. -/
 partial def idents (s : Syntax) : Array Name :=
@@ -519,7 +519,7 @@ def handlerQ (env : QEnv) (payload : Shape) (P : Term) (body : Term → CommandE
   let Q ← payload.clTy
   let v ← fresh
   let tup ← tupleOf (env.clFields.map (·.pat))
-  let ty ← `($Q → ACLang.Vals $Ts → ACLang.QCode $P ($qin ++ $qf) ($qa ++ $qf) ($U × ACLang.Vals $Ts))
+  let ty ← `($Q → ACLang.Vals $Ts → ACLang.QCode $P ($qin ++ᶜ $qf) ($qa ++ᶜ $qf) ($U × ACLang.Vals $Ts))
   let fn ← `(fun $v:ident $tup:term => $(← body v))
   return (ty, fn)
 

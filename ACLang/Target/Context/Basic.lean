@@ -26,7 +26,7 @@ the whole state space. As a propositional rewrite, it is checked once. -/
     (Prog.case X L R f k).eval = Register.case f fun x => (k x).eval := id rfl
 
 @[simp] theorem eval_caseAt (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B : C}
-    (k : X → Prog (Interface.empty (C := C)) (ctx (Γ₁ ++ Γ₂)) B) :
+    (k : X → Prog (Interface.empty (C := C)) (ctx (Γ₁ ++ᶜ Γ₂)) B) :
     (caseAt X Γ₁ Γ₂ k).eval =
       Register.case (split Γ₁ (reg C X) Γ₂).hom fun x => (join Γ₁ Γ₂).hom ≫ (k x).eval := by
   simp [caseAt, eval_precomp]
@@ -48,7 +48,7 @@ section run
 variable (R : Resource P)
 
 @[simp] theorem run_caseAt (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B : C}
-    (k : X → Prog P (ctx (Γ₁ ++ Γ₂)) B) :
+    (k : X → Prog P (ctx (Γ₁ ++ᶜ Γ₂)) B) :
     run R (caseAt X Γ₁ Γ₂ k) =
       Register.case (((split Γ₁ (reg C X) Γ₂).hom ▷ R.State) ≫
           (α_ (ctx Γ₁) (reg C X ⊗ ctx Γ₂) R.State).hom ≫

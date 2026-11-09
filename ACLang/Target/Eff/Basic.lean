@@ -30,7 +30,7 @@ theorem precomp_comp {A' A B D : C} (m : A' ⟶ A) (p : Prog P A B) (q : Prog P 
   | _ => rfl
 
 theorem caseAt_comp (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B D : C}
-    (k : X → Prog P (ctx (Γ₁ ++ Γ₂)) B) (q : Prog P B D) :
+    (k : X → Prog P (ctx (Γ₁ ++ᶜ Γ₂)) B) (q : Prog P B D) :
     (caseAt X Γ₁ Γ₂ k).comp q = caseAt X Γ₁ Γ₂ fun x => (k x).comp q := by
   simp [caseAt, Prog.comp, precomp_comp]
 
@@ -188,7 +188,7 @@ omit [SymmetricCategory C] [Model C] [Classical C] in
 /-- β, at a position, running: a register just prepared holding `x`, looked at, selects the `x`
 branch. -/
 theorem intro_run_caseAt {P : Interface C} (R : Resource P) {X : Type} [Register C X]
-    (Γ₁ Γ₂ : List C) {B : C} (x : X) (k : X → Prog P (ctx (Γ₁ ++ Γ₂)) B) :
+    (Γ₁ Γ₂ : List C) {B : C} (x : X) (k : X → Prog P (ctx (Γ₁ ++ᶜ Γ₂)) B) :
     (intro Γ₁ Γ₂ (Register.point x) ▷ R.State) ≫ run R (caseAt X Γ₁ Γ₂ k) = run R (k x) := by
   rw [run_caseAt, Register.comp_case]
   have e : (intro Γ₁ Γ₂ (Register.point x) ▷ R.State) ≫ ((split Γ₁ (reg C X) Γ₂).hom ▷ R.State) ≫

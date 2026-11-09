@@ -54,7 +54,6 @@ theorem put_intro (S : C) (w : Vals T₁) {A : C} (p : 𝟙_ C ⟶ A) :
   simp only [put]
   rw [whisker_exchange_assoc]
   simp only [intro, split, join, appendIso, Iso.symm_hom, Iso.symm_inv]
-  dsimp only [ctx_nil, ctx_cons, List.nil_append, List.cons_append]
   monoidal
 
 /-- A question prepared in front, with the lower converter's registers written: the registers of the
@@ -65,7 +64,6 @@ theorem put_ask (S : C) (w : Vals T₁) {X : Type} [CanHold C X] (x : X) :
       ctx [] ◁ ((λ_ S).inv ≫ (writeVals (RegTy.of X :: T₁) (x, w) ▷ S)) := by
   simp only [put, intro, split, join, appendIso, Iso.symm_hom, Iso.symm_inv, writeVals,
     braiding_tensorUnit_right, tensorHom_def']
-  dsimp only [ctx_nil, ctx_cons, List.nil_append, List.cons_append]
   monoidal
 
 /-- The lower handler's answer and state, written: the answer prepared in front, with the lower
@@ -77,7 +75,6 @@ theorem put_answer (S : C) (w : Vals T₁) {X : Type} [CanHold C X] (x : X) :
       put S w ≫ (intro [] [] (Register.point x) ▷ _) := by
   simp only [put, intro, split, join, appendIso, Iso.symm_hom, Iso.symm_inv, writeVals,
     braiding_tensorUnit_left, tensorHom_def']
-  dsimp only [ctx_nil, ctx_cons, List.nil_append, List.cons_append]
   monoidal
 
 omit [SymmetricCategory C] [Model C] [Classical C] in
@@ -106,7 +103,6 @@ theorem run_attach_toProg {α : Type} {B : C} (c : Eff M α) (v : Vals T₁)
     simp only [Category.assoc]
     rw [← ih x v]
     simp only [put, join, appendIso, Iso.symm_hom, Iso.symm_inv]
-    dsimp only [ctx_nil, ctx_cons, List.nil_append, List.cons_append]
     monoidal
   | ask i q c ih =>
     simp only [Eff.toProg, Eff.interp, Eff.toProg_bind, run_precomp, run_callAt,

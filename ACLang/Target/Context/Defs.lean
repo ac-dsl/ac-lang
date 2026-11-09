@@ -11,7 +11,7 @@ computation is therefore ordinary Lean. A classical value leaves again only by b
 
 **Only what cannot be copied lives in the category**: quantum values and quantum state. They sit in a
 *context*, a list of objects whose tensor `ctx Γ` is the object the program is at. Every combinator
-names the context around the position it works at, `Γ₁ ++ A :: Γ₂`, explicitly, so the elaborator
+names the context around the position it works at, `Γ₁ ++ᶜ A :: Γ₂`, explicitly, so the elaborator
 writes literal lists and types check by computing on them.
 
 | combinator | does |
@@ -47,42 +47,52 @@ variable {C : Type u} [Category.{v} C] [MonoidalCategory C]
 theorem ctx_nil : ctx ([] : List C) = 𝟙_ C := rfl
 theorem ctx_cons (A : C) (Γ : List C) : ctx (A :: Γ) = A ⊗ ctx Γ := rfl
 
+/-- **Contexts side by side**: `List.append`, but reducible. A context computed from lists the generated
+code writes out (`[] ++ᶜ Γ`, `[A] ++ᶜ Γ`, `regs [] ++ᶜ Γ`) is then that list by reduction, which `rw` and
+`simp` see; with `List.append` they do not (it is not reducible), and every lemma about a generated
+shape would need `erw`. -/
+@[reducible] def capp : List C → List C → List C
+  | [], Γ => Γ
+  | A :: Γ₁, Γ₂ => A :: capp Γ₁ Γ₂
+
+@[inherit_doc] infixl:65 " ++ᶜ " => capp
+
 /-- A context cut in two. -/
-def appendIso : (Γ₁ Γ₂ : List C) → ctx (Γ₁ ++ Γ₂) ≅ ctx Γ₁ ⊗ ctx Γ₂
+def appendIso : (Γ₁ Γ₂ : List C) → ctx (Γ₁ ++ᶜ Γ₂) ≅ ctx Γ₁ ⊗ ctx Γ₂
   | [], Γ₂ => (λ_ (ctx Γ₂)).symm
   | A :: Γ₁, Γ₂ => whiskerLeftIso A (appendIso Γ₁ Γ₂) ≪≫ (α_ A (ctx Γ₁) (ctx Γ₂)).symm
 
 /-- A context cut at the element `A`: what is left of it, and `A` with what is right of it — the
 shape `Register.case` looks at a register in. -/
-def split (Γ₁ : List C) (A : C) (Γ₂ : List C) : ctx (Γ₁ ++ A :: Γ₂) ≅ ctx Γ₁ ⊗ (A ⊗ ctx Γ₂) :=
+def split (Γ₁ : List C) (A : C) (Γ₂ : List C) : ctx (Γ₁ ++ᶜ A :: Γ₂) ≅ ctx Γ₁ ⊗ (A ⊗ ctx Γ₂) :=
   appendIso Γ₁ (A :: Γ₂)
 
 /-- Two contexts, joined. -/
-def join (Γ₁ Γ₂ : List C) : ctx Γ₁ ⊗ ctx Γ₂ ≅ ctx (Γ₁ ++ Γ₂) :=
+def join (Γ₁ Γ₂ : List C) : ctx Γ₁ ⊗ ctx Γ₂ ≅ ctx (Γ₁ ++ᶜ Γ₂) :=
   (appendIso Γ₁ Γ₂).symm
 
 /-- Apply `f` to the element at a position, leaving the rest alone. -/
-def mapAt (Γ₁ Γ₂ : List C) {A B : C} (f : A ⟶ B) : ctx (Γ₁ ++ A :: Γ₂) ⟶ ctx (Γ₁ ++ B :: Γ₂) :=
+def mapAt (Γ₁ Γ₂ : List C) {A B : C} (f : A ⟶ B) : ctx (Γ₁ ++ᶜ A :: Γ₂) ⟶ ctx (Γ₁ ++ᶜ B :: Γ₂) :=
   (split Γ₁ A Γ₂).hom ≫ (ctx Γ₁ ◁ (f ▷ ctx Γ₂)) ≫ (split Γ₁ B Γ₂).inv
 
 /-- Prepare a new element at a position. -/
-def intro (Γ₁ Γ₂ : List C) {A : C} (p : 𝟙_ C ⟶ A) : ctx (Γ₁ ++ Γ₂) ⟶ ctx (Γ₁ ++ A :: Γ₂) :=
+def intro (Γ₁ Γ₂ : List C) {A : C} (p : 𝟙_ C ⟶ A) : ctx (Γ₁ ++ᶜ Γ₂) ⟶ ctx (Γ₁ ++ᶜ A :: Γ₂) :=
   (join Γ₁ Γ₂).inv ≫ (ctx Γ₁ ◁ ((λ_ (ctx Γ₂)).inv ≫ (p ▷ ctx Γ₂))) ≫ (split Γ₁ A Γ₂).inv
 
 /-- Discard the element at a position: quantumly a partial trace, written only where a
 specification says `drop`. -/
-def dropAt [Affine C] (Γ₁ Γ₂ : List C) (A : C) : ctx (Γ₁ ++ A :: Γ₂) ⟶ ctx (Γ₁ ++ Γ₂) :=
+def dropAt [Affine C] (Γ₁ Γ₂ : List C) (A : C) : ctx (Γ₁ ++ᶜ A :: Γ₂) ⟶ ctx (Γ₁ ++ᶜ Γ₂) :=
   (split Γ₁ A Γ₂).hom ≫ (ctx Γ₁ ◁ ((Affine.discard A ▷ ctx Γ₂) ≫ (λ_ (ctx Γ₂)).hom)) ≫
     (join Γ₁ Γ₂).hom
 
 /-- Two adjacent elements, paired into one. -/
-def pairAt (Γ₁ Γ₂ : List C) (A B : C) : ctx (Γ₁ ++ A :: B :: Γ₂) ≅ ctx (Γ₁ ++ (A ⊗ B) :: Γ₂) :=
+def pairAt (Γ₁ Γ₂ : List C) (A B : C) : ctx (Γ₁ ++ᶜ A :: B :: Γ₂) ≅ ctx (Γ₁ ++ᶜ (A ⊗ B) :: Γ₂) :=
   split Γ₁ A (B :: Γ₂) ≪≫ whiskerLeftIso (ctx Γ₁) (α_ A B (ctx Γ₂)).symm ≪≫
     (split Γ₁ (A ⊗ B) Γ₂).symm
 
 /-- Bring the element at a position to the front. -/
 def toFront [SymmetricCategory C] (Γ₁ : List C) (A : C) (Γ₂ : List C) :
-    ctx (Γ₁ ++ A :: Γ₂) ≅ ctx (A :: (Γ₁ ++ Γ₂)) :=
+    ctx (Γ₁ ++ᶜ A :: Γ₂) ≅ ctx (A :: (Γ₁ ++ᶜ Γ₂)) :=
   split Γ₁ A Γ₂ ≪≫ (α_ (ctx Γ₁) A (ctx Γ₂)).symm ≪≫ whiskerRightIso (β_ (ctx Γ₁) A) (ctx Γ₂) ≪≫
     α_ A (ctx Γ₁) (ctx Γ₂) ≪≫ whiskerLeftIso A (join Γ₁ Γ₂)
 
@@ -104,7 +114,7 @@ def forEach {X S : Type} {A B : C} (xs : List X) (s : S)
 
 /-- Look at the register for `X` at a position, and continue with a Lean function of its value. -/
 def caseAt (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B : C}
-    (k : X → Prog P (ctx (Γ₁ ++ Γ₂)) B) : Prog P (ctx (Γ₁ ++ reg C X :: Γ₂)) B :=
+    (k : X → Prog P (ctx (Γ₁ ++ᶜ Γ₂)) B) : Prog P (ctx (Γ₁ ++ᶜ reg C X :: Γ₂)) B :=
   .case X (ctx Γ₁) (ctx Γ₂) (split Γ₁ (reg C X) Γ₂).hom fun x => (k x).precomp (join Γ₁ Γ₂).hom
 
 /-- Ask the question at the front of the context, at port `i`. The answer arrives at the front. -/

@@ -37,22 +37,22 @@ inductive QCode (P : Interface C) : List C → List C → Type → Type (max u v
       (k : X → QCode P Γ Δ α) : QCode P Γ Δ α
   /-- Prepare a new quantum value at a position. -/
   | prep {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) {A : C} (p : 𝟙_ C ⟶ A)
-      (k : QCode P (Γ₁ ++ A :: Γ₂) Δ α) : QCode P (Γ₁ ++ Γ₂) Δ α
+      (k : QCode P (Γ₁ ++ᶜ A :: Γ₂) Δ α) : QCode P (Γ₁ ++ᶜ Γ₂) Δ α
   /-- Apply an operation to the quantum value at a position. -/
   | op {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) {A B : C} (f : A ⟶ B)
-      (k : QCode P (Γ₁ ++ B :: Γ₂) Δ α) : QCode P (Γ₁ ++ A :: Γ₂) Δ α
+      (k : QCode P (Γ₁ ++ᶜ B :: Γ₂) Δ α) : QCode P (Γ₁ ++ᶜ A :: Γ₂) Δ α
   /-- Look at the register at a position, and continue with its value. -/
   | look {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) (X : Type) [CanHold C X]
-      (k : X → QCode P (Γ₁ ++ Γ₂) Δ α) : QCode P (Γ₁ ++ reg C X :: Γ₂) Δ α
+      (k : X → QCode P (Γ₁ ++ᶜ Γ₂) Δ α) : QCode P (Γ₁ ++ᶜ reg C X :: Γ₂) Δ α
   /-- Discard the quantum value at a position. -/
   | drop {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) (A : C)
-      (k : QCode P (Γ₁ ++ Γ₂) Δ α) : QCode P (Γ₁ ++ A :: Γ₂) Δ α
+      (k : QCode P (Γ₁ ++ᶜ Γ₂) Δ α) : QCode P (Γ₁ ++ᶜ A :: Γ₂) Δ α
   /-- Bring the quantum value at a position to the front. -/
   | front {Δ : List C} {α : Type} (Γ₁ : List C) (A : C) (Γ₂ : List C)
-      (k : QCode P (A :: (Γ₁ ++ Γ₂)) Δ α) : QCode P (Γ₁ ++ A :: Γ₂) Δ α
+      (k : QCode P (A :: (Γ₁ ++ᶜ Γ₂)) Δ α) : QCode P (Γ₁ ++ᶜ A :: Γ₂) Δ α
   /-- Join two adjacent quantum values into one object. -/
   | pair {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) (A B : C)
-      (k : QCode P (Γ₁ ++ (A ⊗ B) :: Γ₂) Δ α) : QCode P (Γ₁ ++ A :: B :: Γ₂) Δ α
+      (k : QCode P (Γ₁ ++ᶜ (A ⊗ B) :: Γ₂) Δ α) : QCode P (Γ₁ ++ᶜ A :: B :: Γ₂) Δ α
   /-- Ask a question at a classical port, and continue with the answer. -/
   | askC {Γ Δ : List C} {α : Type} (i : P.Port) (X U : Type) [CanHold C X] [CanHold C U] (q : X)
       (eIn : P.In i ≅ reg C X) (eOut : P.Out i ≅ reg C U) (k : U → QCode P Γ Δ α) :
@@ -61,7 +61,7 @@ inductive QCode (P : Interface C) : List C → List C → Type → Type (max u v
   quantum values of the answer, `Γo`, come back in front of the rest `Γr`. -/
   | askQ {Δ : List C} {α : Type} (Γq Γr Γo : List C) (i : P.Port) (X U : Type) [CanHold C X]
       [CanHold C U] (q : X) (eIn : P.In i ≅ ctx (reg C X :: Γq)) (eOut : P.Out i ≅ ctx (reg C U :: Γo))
-      (k : U → QCode P (Γo ++ Γr) Δ α) : QCode P (Γq ++ Γr) Δ α
+      (k : U → QCode P (Γo ++ᶜ Γr) Δ α) : QCode P (Γq ++ᶜ Γr) Δ α
 
 namespace QCode
 
@@ -85,11 +85,11 @@ def toProg {Γ Δ : List C} {α : Type} {B : C} :
       .precomp ((appendIso Γq Γr).hom ≫ intro [] (ctx Γq :: Γr) (Register.point q) ≫
           (pairAt [] Γr (reg C X) (ctx Γq)).hom ≫ (eIn.inv ▷ ctx Γr))
         (callAt i Γr (.precomp ((eOut.hom ▷ ctx Γr) ≫ (appendIso (reg C U :: Γo) Γr).inv)
-          (caseAt U [] (Γo ++ Γr) fun u => (k u).toProg κ)))
+          (caseAt U [] (Γo ++ᶜ Γr) fun u => (k u).toProg κ)))
 
 /-- **Measure** the quantum value at a position: apply the map into a register, then look at it. -/
 abbrev meas {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) {A : C} (X : Type) [CanHold C X]
-    (f : A ⟶ reg C X) (k : X → QCode P (Γ₁ ++ Γ₂) Δ α) : QCode P (Γ₁ ++ A :: Γ₂) Δ α :=
+    (f : A ⟶ reg C X) (k : X → QCode P (Γ₁ ++ᶜ Γ₂) Δ α) : QCode P (Γ₁ ++ᶜ A :: Γ₂) Δ α :=
   .op Γ₁ Γ₂ f (.look Γ₁ Γ₂ X k)
 
 /-- A classical loop: run `body` on each element of `xs` in turn, threading a classical state, then
@@ -110,37 +110,37 @@ symbol. -/
 /-- **What finishes a body**: the quantum values `qa` of the answer then the quantum fields `qf` held;
 write the classical fields `Ts` holding `vs`, and prepare the answer's register holding `u`. -/
 def finish (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U] (u : U) (vs : Vals Ts) :
-    ctx (qa ++ qf) ⟶ reg C U ⊗ ctx (qa ++ (regs Ts ++ qf)) :=
-  writeAll qa qf Ts vs ≫ intro [] (qa ++ (regs Ts ++ qf)) (Register.point u)
+    ctx (qa ++ᶜ qf) ⟶ reg C U ⊗ ctx (qa ++ᶜ (regs Ts ++ᶜ qf)) :=
+  writeAll qa qf Ts vs ≫ intro [] (qa ++ᶜ (regs Ts ++ᶜ qf)) (Register.point u)
 
 /-- The same, at a hybrid port: the answer's register and its quantum values `qa` packed together. -/
 def finishH (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U] (u : U) (vs : Vals Ts) :
-    ctx (qa ++ qf) ⟶ ctx (reg C U :: qa) ⊗ ctx (regs Ts ++ qf) :=
-  finish qa qf Ts u vs ≫ (appendIso (reg C U :: qa) (regs Ts ++ qf)).hom
+    ctx (qa ++ᶜ qf) ⟶ ctx (reg C U :: qa) ⊗ ctx (regs Ts ++ᶜ qf) :=
+  finish qa qf Ts u vs ≫ (appendIso (reg C U :: qa) (regs Ts ++ᶜ qf)).hom
 
 /-- **Compile a body**: the code, then the closing morphism. -/
 def out {P : Interface C} {Γ : List C} (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U]
-    (c : QCode P Γ (qa ++ qf) (U × Vals Ts)) : Prog P (ctx Γ) (reg C U ⊗ ctx (qa ++ (regs Ts ++ qf))) :=
+    (c : QCode P Γ (qa ++ᶜ qf) (U × Vals Ts)) : Prog P (ctx Γ) (reg C U ⊗ ctx (qa ++ᶜ (regs Ts ++ᶜ qf))) :=
   c.toProg fun r => .ret (finish qa qf Ts r.1 r.2)
 
 /-- The same, at a hybrid port. -/
 def outH {P : Interface C} {Γ : List C} (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U]
-    (c : QCode P Γ (qa ++ qf) (U × Vals Ts)) :
-    Prog P (ctx Γ) (ctx (reg C U :: qa) ⊗ ctx (regs Ts ++ qf)) :=
+    (c : QCode P Γ (qa ++ᶜ qf) (U × Vals Ts)) :
+    Prog P (ctx Γ) (ctx (reg C U :: qa) ⊗ ctx (regs Ts ++ᶜ qf)) :=
   c.toProg fun r => .ret (finishH qa qf Ts r.1 r.2)
 
 /-- **The program answering a question at a classical port**: look at the question, read the classical
 fields, and run the body on their values. -/
 def answerC {P : Interface C} (Q : Type) [CanHold C Q] (qf : List C) (Ts : List (RegTy C)) {B : C}
-    (body : Q → Vals Ts → Prog P (ctx qf) B) : Prog P (reg C Q ⊗ ctx (regs Ts ++ qf)) B :=
-  caseAt Q [] (regs Ts ++ qf) fun q => readAll [] qf Ts fun v => body q v
+    (body : Q → Vals Ts → Prog P (ctx qf) B) : Prog P (reg C Q ⊗ ctx (regs Ts ++ᶜ qf)) B :=
+  caseAt Q [] (regs Ts ++ᶜ qf) fun q => readAll [] qf Ts fun v => body q v
 
 /-- The same at a hybrid port: the question's quantum values `qin` are at the front of the context. -/
 def answerH {P : Interface C} (Q : Type) [CanHold C Q] (qin qf : List C) (Ts : List (RegTy C)) {B : C}
-    (body : Q → Vals Ts → Prog P (ctx (qin ++ qf)) B) :
-    Prog P (ctx (reg C Q :: qin) ⊗ ctx (regs Ts ++ qf)) B :=
-  .precomp (join (reg C Q :: qin) (regs Ts ++ qf)).hom
-    (caseAt Q [] (qin ++ (regs Ts ++ qf)) fun q => readAll qin qf Ts fun v => body q v)
+    (body : Q → Vals Ts → Prog P (ctx (qin ++ᶜ qf)) B) :
+    Prog P (ctx (reg C Q :: qin) ⊗ ctx (regs Ts ++ᶜ qf)) B :=
+  .precomp (join (reg C Q :: qin) (regs Ts ++ᶜ qf)).hom
+    (caseAt Q [] (qin ++ᶜ (regs Ts ++ᶜ qf)) fun q => readAll qin qf Ts fun v => body q v)
 
 /-! ## Bind -/
 

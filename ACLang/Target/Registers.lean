@@ -45,25 +45,25 @@ variable {P : Interface C}
 /-- **Look at every register** of `Ts`, which sit after `Γ₀` and before `Γ`, and continue with a Lean
 function of their values. -/
 def readAll (Γ₀ Γ : List C) {B : C} :
-    (Ts : List (RegTy C)) → (Vals Ts → Prog P (ctx (Γ₀ ++ Γ)) B) →
-      Prog P (ctx (Γ₀ ++ (regs Ts ++ Γ))) B
+    (Ts : List (RegTy C)) → (Vals Ts → Prog P (ctx (Γ₀ ++ᶜ Γ)) B) →
+      Prog P (ctx (Γ₀ ++ᶜ (regs Ts ++ᶜ Γ))) B
   | [], k => k ⟨⟩
-  | T :: Ts, k => caseAt T.X Γ₀ (regs Ts ++ Γ) fun x => readAll Γ₀ Γ Ts fun vs => k (x, vs)
+  | T :: Ts, k => caseAt T.X Γ₀ (regs Ts ++ᶜ Γ) fun x => readAll Γ₀ Γ Ts fun vs => k (x, vs)
 
 /-- **Prepare every register** of `Ts`, holding `v`, after `Γ₀` and before `Γ`. -/
 def writeAll (Γ₀ Γ : List C) :
-    (Ts : List (RegTy C)) → Vals Ts → (ctx (Γ₀ ++ Γ) ⟶ ctx (Γ₀ ++ (regs Ts ++ Γ)))
+    (Ts : List (RegTy C)) → Vals Ts → (ctx (Γ₀ ++ᶜ Γ) ⟶ ctx (Γ₀ ++ᶜ (regs Ts ++ᶜ Γ)))
   | [], _ => 𝟙 _
-  | _ :: Ts, (x, vs) => writeAll Γ₀ Γ Ts vs ≫ intro Γ₀ (regs Ts ++ Γ) (Register.point x)
+  | _ :: Ts, (x, vs) => writeAll Γ₀ Γ Ts vs ≫ intro Γ₀ (regs Ts ++ᶜ Γ) (Register.point x)
 
 @[simp] theorem readAll_nil (Γ₀ Γ : List C) {B : C}
-    (k : Vals ([] : List (RegTy C)) → Prog P (ctx (Γ₀ ++ Γ)) B) :
+    (k : Vals ([] : List (RegTy C)) → Prog P (ctx (Γ₀ ++ᶜ Γ)) B) :
     readAll Γ₀ Γ [] k = k ⟨⟩ := rfl
 
 @[simp] theorem readAll_cons (Γ₀ Γ : List C) {B : C} (T : RegTy C) (Ts : List (RegTy C))
-    (k : Vals (T :: Ts) → Prog P (ctx (Γ₀ ++ Γ)) B) :
+    (k : Vals (T :: Ts) → Prog P (ctx (Γ₀ ++ᶜ Γ)) B) :
     readAll Γ₀ Γ (T :: Ts) k =
-      caseAt T.X Γ₀ (regs Ts ++ Γ) fun x => readAll Γ₀ Γ Ts fun vs => k (x, vs) := rfl
+      caseAt T.X Γ₀ (regs Ts ++ᶜ Γ) fun x => readAll Γ₀ Γ Ts fun vs => k (x, vs) := rfl
 
 @[simp] theorem writeAll_nil (Γ₀ Γ : List C) (v : Vals ([] : List (RegTy C))) :
     writeAll Γ₀ Γ [] v = 𝟙 _ := rfl
@@ -71,6 +71,6 @@ def writeAll (Γ₀ Γ : List C) :
 @[simp] theorem writeAll_cons (Γ₀ Γ : List C) (T : RegTy C) (Ts : List (RegTy C)) (x : T.X)
     (vs : Vals Ts) :
     writeAll Γ₀ Γ (T :: Ts) (x, vs) =
-      writeAll Γ₀ Γ Ts vs ≫ intro Γ₀ (regs Ts ++ Γ) (Register.point x) := rfl
+      writeAll Γ₀ Γ Ts vs ≫ intro Γ₀ (regs Ts ++ᶜ Γ) (Register.point x) := rfl
 
 end ACLang

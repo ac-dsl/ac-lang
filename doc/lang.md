@@ -652,10 +652,10 @@ Look at the register for `X` at a position, and continue with a Lean function of
 
 ```lean
 def caseAt (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B : C}
-    (k : X → Prog P (ctx (Γ₁ ++ Γ₂)) B) : Prog P (ctx (Γ₁ ++ reg C X :: Γ₂)) B :=
+    (k : X → Prog P (ctx (Γ₁ ++ᶜ Γ₂)) B) : Prog P (ctx (Γ₁ ++ᶜ reg C X :: Γ₂)) B :=
   .case X (ctx Γ₁) (ctx Γ₂) (split Γ₁ (reg C X) Γ₂).hom fun x => (k x).precomp (join Γ₁ Γ₂).hom
 ```
-<sub>`ACLang.caseAt` — ACLang/Target/Context/Defs.lean:105</sub>
+<sub>`ACLang.caseAt` — ACLang/Target/Context/Defs.lean:115</sub>
 
 ---
 
@@ -966,7 +966,7 @@ structure Simulation (h : CIface.Handler I O Ts) (i₀ : Eff (CIface.empty (C :=
 theorem Simulation.equiv (s : Simulation h i₀ h₁ i₁ h₂ i₂) :
     h.conv i₀ ≈ (h₁.conv i₁).comp (h₂.conv i₂) := ⋯
 ```
-<sub>`ACLang.Simulation.equiv` — ACLang/Target/Simulate/Basic.lean:248</sub>
+<sub>`ACLang.Simulation.equiv` — ACLang/Target/Simulate/Basic.lean:244</sub>
 
 Lemmas the language does not need for itself are in `ac-helpers`; what classical code means in a
 given model is the model's package's business (`ac-classical`: in the classical model a handler's
