@@ -49,7 +49,7 @@ resource QBOX where
     reply E.Saw b
 -- #endregion
 
-unseal QBOX.res QBOX.handle_E_Peek in
+unseal QBOX.handle_E_Peek in
 /-- Eve's peek measures what is held, and prepares it afresh; the count is untouched. -/
 example (k : ℕ) (b : Bool) :
     kernel (QBOX.res.step (.inr .Peek)) (((), ()), (k, (b, ()))) = PMF.pure ((b, ()), (k, (true, ()))) := by
@@ -104,6 +104,10 @@ protocol send where
 
 /-- The protocol is a converter of the core, between hybrid faces. -/
 example : AC.Converter (C := KlPMF) (QBOX.H).iface (QCHAN.H).iface := send
+
+/-- Each hybrid declaration states its state, so that a proof names it without unsealing. -/
+example := QBOX.State_eq
+example := send.bob.State_eq
 
 -- A classical value of the body (here a state field) as the argument of an operation.
 protocol sendIf where

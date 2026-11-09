@@ -84,12 +84,15 @@ def DeclCtx.emitFaces (d : DeclCtx) (K : Name) (honest : Array Face) : CommandEl
     $sum $H $E))
   return (H, E, ← d.app `O)
 
-/-- The resource's system `N`: `N.res`, read on the core's sum of its faces, port by port. -/
-def DeclCtx.emitSystem (d : DeclCtx) (K : Name) (H E : Term) (stx : Syntax) : CommandElabM Unit := do
+/-- The resource's system `N`: `N.res`, read on the core's sum of its faces, port by port. Reducible when
+asked (hybrid resources, whose `N.res` is reducible too: `ACLang.Quantum.Elab.Decl`), sealed otherwise. -/
+def DeclCtx.emitSystem (d : DeclCtx) (K : Name) (H E : Term) (stx : Syntax) (reducible := false) :
+    CommandElabM Unit := do
   emit (← `(command|
     noncomputable def $(mkIdent d.N) $(d.binders)* :
         AC.Converter (AC.Interface.empty (C := $(d.M))) (($H).iface ⊕ᵢ ($E).iface) :=
       ($(mkIdent (K ++ `unsum)) $(← d.app `res)).toConv))
+  if reducible then emit (← `(command| attribute [reducible] $(mkIdent d.N)))
   modifyEnv (resourceExt.addEntry · (d.ns ++ d.N, stx))
   modifyEnv (resBindersExt.addEntry · (d.ns ++ d.N, d.binders.map (·.raw)))
 

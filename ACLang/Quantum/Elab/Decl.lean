@@ -3,6 +3,10 @@
 
 A resource or a converter that holds quantum data — a field, or a part of a question or an answer —
 has hybrid faces (`QIface`), and its bodies are programs of the core (`ACLang.Quantum.Elab.Stmt`).
+
+What is sealed is the bodies (`N.handle_*`, `N.init`). The resource `N.res`, its system `N` and a converter `N` are reducible:
+they only dispatch ports to handlers, and a proof needs their state as a type (`(N.res).State` is
+`ctx …` by reduction, not by unsealing) and their steps as the generated equations (`N.step_*`, `N.answer_*`).
 -/
 import ACLang.Quantum.Elab.Stmt
 import ACLang.Elab.View
@@ -109,15 +113,17 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
       alts := alts.push (← `(matchAltExpr| | $port => ($prog).eval))
   if alts.isEmpty then alts := alts.push (← `(matchAltExpr| | j => nomatch j))
   emit (← `(command|
-    noncomputable def $(mkIdent (d.N ++ `res)) $(d.binders)* : AC.Resource (C := $M) ($O).iface where
+    @[reducible] noncomputable def $(mkIdent (d.N ++ `res)) $(d.binders)* : AC.Resource (C := $M) ($O).iface where
       State := $S
       init := ($(← d.app `init)).eval
       step := fun j => match j with $alts:matchAlt*))
+  -- its state, as an equation, so that a proof can name it without unfolding the resource
+  emit (← `(command| theorem $(mkIdent (d.N ++ `State_eq)) $(d.binders)* : ($(← d.app `res)).State = $S := rfl))
   -- one equation per port, so that a proof rewrites a step to its body without unfolding the resource
   for (nm, port, rhs) in eqs do
     emit (← `(command|
       theorem $(mkIdent (d.N ++ nm)) $(d.binders)* : ($(← d.app `res)).step $port = $rhs := rfl))
-  d.emitSystem `ACLang.QIface H E stx
+  d.emitSystem `ACLang.QIface H E stx (reducible := true)
   modifyEnv (quantumExt.addEntry · (d.ns ++ d.N, ()))
 
 /-! ## Converters -/
@@ -165,10 +171,12 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     alts := alts.push (← `(matchAltExpr| | $(l.port) => $prog))
   if alts.isEmpty then alts := alts.push (← `(matchAltExpr| | j => nomatch j))
   emit (← `(command|
-    noncomputable def $(mkIdent N) $(d.binders)* : AC.Converter (C := $M) $I $O where
+    @[reducible] noncomputable def $(mkIdent N) $(d.binders)* : AC.Converter (C := $M) $I $O where
       State := $S
       init := ($(← d.app `init)).eval
       answer := fun j => match j with $alts:matchAlt*))
+  emit (← `(command|
+    theorem $(mkIdent (N ++ `State_eq)) $(d.binders)* : ($(← refTo (d.ns ++ d.N) d.args)).State = $S := rfl))
   for (nm, port, rhs) in eqs do
     emit (← `(command|
       theorem $(mkIdent (N ++ nm)) $(d.binders)* : ($(← refTo (d.ns ++ d.N) d.args)).answer $port = $rhs := rfl))
