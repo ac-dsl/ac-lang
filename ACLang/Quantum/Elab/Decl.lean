@@ -48,6 +48,15 @@ def splitFields (M : Term) (params : Array Syntax) (fields : Array Field) :
 def heldQ (M : Term) (params : Array Syntax) (qs : Array Question) : CommandElabM (Array Term) :=
   qs.flatMapM fun q => do return #[← (← shapeOf M params q.payload).clTy, ← (← shapeOf M params q.answer).clTy]
 
+/-- `N.Fields` and `N.QFields`: the classical fields' register types and the quantum fields' objects, named
+(reducible), so that every generated type, and a proof's state map, mention the same terms. -/
+def DeclCtx.emitFieldsQ (d : DeclCtx) (env : QEnv) : CommandElabM QEnv := do
+  emit (← `(command| @[reducible] noncomputable def $(mkIdent (d.N ++ `Fields)) $(d.binders)* :
+    List (ACLang.RegTy $(d.M)) := $(← regTysOf d.M env.clFields)))
+  emit (← `(command| @[reducible] noncomputable def $(mkIdent (d.N ++ `QFields)) $(d.binders)* :
+    List $(d.M) := $(← listOf d.M (env.qFields.map (·.obj)))))
+  return { env with fields? := some (← d.app `Fields, ← d.app `QFields) }
+
 /-- `N.init`: the state prepared, as a program; and the state's object. -/
 def DeclCtx.emitInitQ (d : DeclCtx) (qfs : Array (Field × Bool)) (env : QEnv) : CommandElabM Term := do
   let S ← `(ACLang.ctx $(← stateList env))
@@ -55,8 +64,7 @@ def DeclCtx.emitInitQ (d : DeclCtx) (qfs : Array (Field × Bool)) (env : QEnv) :
     noncomputable def $(mkIdent (d.N ++ `init)) $(d.binders)* :
         AC.Prog (AC.Interface.empty (C := $(d.M))) (CategoryTheory.MonoidalCategoryStruct.tensorUnit $(d.M)) $S :=
       ACLang.QCode.toProg $(← genInitQ d.M qfs env.clFields 0 #[]) fun vals =>
-        AC.Prog.ret (ACLang.writeAll [] $(← listOf d.M (env.qFields.map (·.obj)))
-          $(← regTysOf d.M env.clFields) vals)))
+        AC.Prog.ret (ACLang.writeAll [] $(← env.qf) $(← env.Ts) vals)))
   return S
 
 /-- The quantum values a pattern binds, with the payload's quantum parts, before the quantum fields. -/
@@ -83,7 +91,7 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
   let faces := it.honest.push it.eve
   for f in faces do genFaceQ d.N M params d.binders f
   let (H, E, O) ← d.emitFaces `ACLang.QIface it.honest
-  let env0 : QEnv := { M, params, Γ := #[], qFields, clFields := cl, answer := {}, hybridOut := true }
+  let env0 ← d.emitFieldsQ { M, params, Γ := #[], qFields, clFields := cl, answer := {}, hybridOut := true }
   let S ← d.emitInitQ qfs env0
   -- the rules: tried in order, a guarded one falling through to the next
   let mut alts : Array (TSyntax ``matchAlt) := #[]
@@ -140,7 +148,7 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
     return (← shapeOf M params l.q.payload, ← shapeOf M params l.q.answer)
   let d ← declCtx N params (cl.map (·.type) ++
     (← heldQ M params (((← inner.leaves) ++ (← outer.leaves)).map (·.q)))) ref
-  let env0 : QEnv :=
+  let env0 ← d.emitFieldsQ
     { M, params, Γ := #[], qFields, clFields := cl, answer := {}, hybridOut := false, inner? := some I }
   let S ← d.emitInitQ qfs env0
   let mut alts : Array (TSyntax ``matchAlt) := #[]

@@ -174,6 +174,9 @@ structure QEnv where
   answer : Shape
   /-- Whether the answer's port is hybrid. -/
   hybridOut : Bool
+  /-- The classical fields' register types and the quantum fields' objects, as the declaration names them
+  (`N.Fields`, `N.QFields`), once emitted: generated types then mention one term for each. -/
+  fields? : Option (Term × Term) := none
   /-- In a converter: the inside, and its questions by name. -/
   inner? : Option Term := none
   /-- Reads a question asked inside, when the syntax is one. -/
@@ -207,9 +210,21 @@ def listOf (T : Term) (ts : Array Term) : CommandElabM Term :=
 def regTysOf (M : Term) (fs : Array Field) : CommandElabM Term := do
   listOf (← `(ACLang.RegTy $M)) (← fs.mapM fun f => `(ACLang.RegTy.of (C := $M) $(f.type)))
 
+/-- The classical fields' register types: the declaration's `N.Fields`, once emitted. -/
+def QEnv.Ts (env : QEnv) : CommandElabM Term := do
+  match env.fields? with
+  | some (t, _) => pure t
+  | none => regTysOf env.M env.clFields
+
+/-- The quantum fields' objects: the declaration's `N.QFields`, once emitted. -/
+def QEnv.qf (env : QEnv) : CommandElabM Term := do
+  match env.fields? with
+  | some (_, q) => pure q
+  | none => listOf env.M (env.qFields.map (·.obj))
+
 /-- The registers of the classical fields, then the quantum fields: the state's objects. -/
 def stateList (env : QEnv) : CommandElabM Term := do
-  `(ACLang.regs $(← regTysOf env.M env.clFields) ++ᶜ $(← listOf env.M (env.qFields.map (·.obj))))
+  `(ACLang.regs $(← env.Ts) ++ᶜ $(← env.qf))
 
 /-- Every identifier in a piece of syntax. -/
 partial def idents (s : Syntax) : Array Name :=
@@ -513,8 +528,8 @@ def handlerQ (env : QEnv) (payload : Shape) (P : Term) (body : Term → CommandE
     CommandElabM (Term × Term) := do
   let M := env.M
   let qin ← listOf M payload.qus
-  let qf ← listOf M (env.qFields.map (·.obj))
-  let Ts ← regTysOf M env.clFields
+  let qf ← env.qf
+  let Ts ← env.Ts
   let (qa, U) := (← listOf M env.answer.qus, ← env.answer.clTy)
   let Q ← payload.clTy
   let v ← fresh
@@ -528,8 +543,8 @@ classical fields read, then `h` of their values, compiled with what finishes eve
 def answerQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (h : Term) : CommandElabM Term := do
   let M := env.M
   let qin ← listOf M payload.qus
-  let qf ← listOf M (env.qFields.map (·.obj))
-  let Ts ← regTysOf M env.clFields
+  let qf ← env.qf
+  let Ts ← env.Ts
   let qa ← listOf M env.answer.qus
   let (v, w) := (← fresh, ← fresh)
   let Q ← payload.clTy
