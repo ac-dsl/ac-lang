@@ -587,19 +587,16 @@ their quantum parts.
 structure QIface where
   /-- The ports. -/
   Port : Type
-  /-- The question's classical part. -/
-  Q : Port → Type
-  /-- The answer's classical part. -/
-  A : Port → Type
+  /-- The registers of the question's classical part: none when it is `Unit`. -/
+  Q : Port → List (RegTy C)
+  /-- The registers of the answer's classical part. -/
+  A : Port → List (RegTy C)
   /-- The question's quantum parts. -/
   QIn : Port → List C
   /-- The answer's quantum parts. -/
   QOut : Port → List C
-  /-- The model can hold the classical parts. -/
-  [canQ : ∀ i, CanHold C (Q i)]
-  [canA : ∀ i, CanHold C (A i)]
 ```
-<sub>`ACLang.QIface` — ACLang/Quantum/Hybrid.lean:26</sub>
+<sub>`ACLang.QIface` — ACLang/Quantum/Hybrid.lean:28</sub>
 
 Two kinds of data are kept apart. **Classical data is Lean**: the state's classical fields are read
 on entry and written back at `reply`, a classical answer or measurement outcome is looked at as it
@@ -655,7 +652,7 @@ def caseAt (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B : C}
     (k : X → Prog P (ctx (Γ₁ ++ᶜ Γ₂)) B) : Prog P (ctx (Γ₁ ++ᶜ reg C X :: Γ₂)) B :=
   .case X (ctx Γ₁) (ctx Γ₂) (split Γ₁ (reg C X) Γ₂).hom fun x => (k x).precomp (join Γ₁ Γ₂).hom
 ```
-<sub>`ACLang.caseAt` — ACLang/Target/Context/Defs.lean:115</sub>
+<sub>`ACLang.caseAt` — ACLang/Target/Context/Defs.lean:120</sub>
 
 ---
 

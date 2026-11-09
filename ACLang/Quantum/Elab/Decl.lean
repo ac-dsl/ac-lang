@@ -23,17 +23,13 @@ def genFaceQ (N : Name) (M : Term) (params : Array Syntax) (binders : Array (TSy
     (f : Face) : CommandElabM Unit := do
   let alt ← emitTags N f
   let sh (t : Option Term) := shapeOf M params t
-  let inst (t : Option Term) : CommandElabM Term := do
-    `(inferInstanceAs (ACLang.CanHold $M $(← (← sh t).clTy)))
   emit (← `(command|
     @[reducible] noncomputable def $(mkIdent (N ++ f.name)) $binders* : ACLang.QIface $M where
       Port := $(mkIdent (N ++ f.name ++ `Tag))
-      Q := $(← alt fun q => do (← sh q.payload).clTy)
-      A := $(← alt fun q => do (← sh q.answer).clTy)
+      Q := $(← alt fun q => do (← sh q.payload).regList M)
+      A := $(← alt fun q => do (← sh q.answer).regList M)
       QIn := $(← alt fun q => do listOf M (← sh q.payload).qus)
-      QOut := $(← alt fun q => do listOf M (← sh q.answer).qus)
-      canQ := $(← alt (inst ·.payload))
-      canA := $(← alt (inst ·.answer))))
+      QOut := $(← alt fun q => do listOf M (← sh q.answer).qus)))
 
 /-- A declaration's fields, classical and quantum. -/
 def splitFields (M : Term) (params : Array Syntax) (fields : Array Field) :

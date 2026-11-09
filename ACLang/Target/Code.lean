@@ -57,11 +57,12 @@ inductive QCode (P : Interface C) : List C → List C → Type → Type (max u v
   | askC {Γ Δ : List C} {α : Type} (i : P.Port) (X U : Type) [CanHold C X] [CanHold C U] (q : X)
       (eIn : P.In i ≅ reg C X) (eOut : P.Out i ≅ reg C U) (k : U → QCode P Γ Δ α) :
       QCode P Γ Δ α
-  /-- Ask a question at a hybrid port: the quantum values `Γq` at the front go with it, and the
-  quantum values of the answer, `Γo`, come back in front of the rest `Γr`. -/
-  | askQ {Δ : List C} {α : Type} (Γq Γr Γo : List C) (i : P.Port) (X U : Type) [CanHold C X]
-      [CanHold C U] (q : X) (eIn : P.In i ≅ ctx (reg C X :: Γq)) (eOut : P.Out i ≅ ctx (reg C U :: Γo))
-      (k : U → QCode P (Γo ++ᶜ Γr) Δ α) : QCode P (Γq ++ᶜ Γr) Δ α
+  /-- Ask a question at a hybrid port: its classical part `q` fills the registers `Xs` (none when it
+  is `Unit`), the quantum values `Γq` at the front go with it, and the answer's classical part comes
+  back in the registers `Us`, its quantum values `Γo` in front of the rest `Γr`. -/
+  | askQ {Δ : List C} {α : Type} (Γq Γr Γo : List C) (i : P.Port) (Xs Us : List (RegTy C))
+      (q : Vals Xs) (eIn : P.In i ≅ ctx (regs Xs ++ᶜ Γq)) (eOut : P.Out i ≅ ctx (regs Us ++ᶜ Γo))
+      (k : Vals Us → QCode P (Γo ++ᶜ Γr) Δ α) : QCode P (Γq ++ᶜ Γr) Δ α
 
 namespace QCode
 
@@ -81,11 +82,10 @@ def toProg {Γ Δ : List C} {α : Type} {B : C} :
   | @askC _ _ _ _ _ _ _ Γ _ _ i _ U _ _ q eIn eOut k, κ =>
       .precomp (intro [] Γ (Register.point q) ≫ (eIn.inv ▷ ctx Γ))
         (callAt i Γ (.precomp (eOut.hom ▷ ctx Γ) (caseAt U [] Γ fun u => (k u).toProg κ)))
-  | @askQ _ _ _ _ _ _ _ _ _ Γq Γr Γo i X U _ _ q eIn eOut k, κ =>
-      .precomp ((appendIso Γq Γr).hom ≫ intro [] (ctx Γq :: Γr) (Register.point q) ≫
-          (pairAt [] Γr (reg C X) (ctx Γq)).hom ≫ (eIn.inv ▷ ctx Γr))
-        (callAt i Γr (.precomp ((eOut.hom ▷ ctx Γr) ≫ (appendIso (reg C U :: Γo) Γr).inv)
-          (caseAt U [] (Γo ++ᶜ Γr) fun u => (k u).toProg κ)))
+  | @askQ _ _ _ _ _ _ _ _ _ Γq Γr Γo i Xs Us q eIn eOut k, κ =>
+      .precomp ((appendIso Γq Γr).hom ≫ (writeAll [] Γq Xs q ▷ ctx Γr) ≫ (eIn.inv ▷ ctx Γr))
+        (callAt i Γr (.precomp ((eOut.hom ▷ ctx Γr) ≫ (assocJoin (regs Us) Γo Γr).hom)
+          (readAll [] (Γo ++ᶜ Γr) Us fun u => (k u).toProg κ)))
 
 /-- **Measure** the quantum value at a position: apply the map into a register, then look at it. -/
 abbrev meas {Δ : List C} {α : Type} (Γ₁ Γ₂ : List C) {A : C} (X : Type) [CanHold C X]
@@ -113,10 +113,12 @@ def finish (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U] (u : 
     ctx (qa ++ᶜ qf) ⟶ reg C U ⊗ ctx (qa ++ᶜ (regs Ts ++ᶜ qf)) :=
   writeAll qa qf Ts vs ≫ intro [] (qa ++ᶜ (regs Ts ++ᶜ qf)) (Register.point u)
 
-/-- The same, at a hybrid port: the answer's register and its quantum values `qa` packed together. -/
-def finishH (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U] (u : U) (vs : Vals Ts) :
-    ctx (qa ++ᶜ qf) ⟶ ctx (reg C U :: qa) ⊗ ctx (regs Ts ++ᶜ qf) :=
-  finish qa qf Ts u vs ≫ (appendIso (reg C U :: qa) (regs Ts ++ᶜ qf)).hom
+/-- The same, at a hybrid port: the answer's classical part `u` written in its registers `Us` (none
+when it is `Unit`), in front of its quantum values `qa`. -/
+def finishH (qa qf : List C) (Ts Us : List (RegTy C)) (u : Vals Us) (vs : Vals Ts) :
+    ctx (qa ++ᶜ qf) ⟶ ctx (regs Us ++ᶜ qa) ⊗ ctx (regs Ts ++ᶜ qf) :=
+  writeAll qa qf Ts vs ≫ writeAll [] (qa ++ᶜ (regs Ts ++ᶜ qf)) Us u ≫
+    (assocJoin (regs Us) qa (regs Ts ++ᶜ qf)).inv
 
 /-- **Compile a body**: the code, then the closing morphism. -/
 def out {P : Interface C} {Γ : List C} (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U]
@@ -124,10 +126,10 @@ def out {P : Interface C} {Γ : List C} (qa qf : List C) (Ts : List (RegTy C)) {
   c.toProg fun r => .ret (finish qa qf Ts r.1 r.2)
 
 /-- The same, at a hybrid port. -/
-def outH {P : Interface C} {Γ : List C} (qa qf : List C) (Ts : List (RegTy C)) {U : Type} [CanHold C U]
-    (c : QCode P Γ (qa ++ᶜ qf) (U × Vals Ts)) :
-    Prog P (ctx Γ) (ctx (reg C U :: qa) ⊗ ctx (regs Ts ++ᶜ qf)) :=
-  c.toProg fun r => .ret (finishH qa qf Ts r.1 r.2)
+def outH {P : Interface C} {Γ : List C} (qa qf : List C) (Ts Us : List (RegTy C))
+    (c : QCode P Γ (qa ++ᶜ qf) (Vals Us × Vals Ts)) :
+    Prog P (ctx Γ) (ctx (regs Us ++ᶜ qa) ⊗ ctx (regs Ts ++ᶜ qf)) :=
+  c.toProg fun r => .ret (finishH qa qf Ts Us r.1 r.2)
 
 /-- **The program answering a question at a classical port**: look at the question, read the classical
 fields, and run the body on their values. -/
@@ -135,12 +137,13 @@ def answerC {P : Interface C} (Q : Type) [CanHold C Q] (qf : List C) (Ts : List 
     (body : Q → Vals Ts → Prog P (ctx qf) B) : Prog P (reg C Q ⊗ ctx (regs Ts ++ᶜ qf)) B :=
   caseAt Q [] (regs Ts ++ᶜ qf) fun q => readAll [] qf Ts fun v => body q v
 
-/-- The same at a hybrid port: the question's quantum values `qin` are at the front of the context. -/
-def answerH {P : Interface C} (Q : Type) [CanHold C Q] (qin qf : List C) (Ts : List (RegTy C)) {B : C}
-    (body : Q → Vals Ts → Prog P (ctx (qin ++ᶜ qf)) B) :
-    Prog P (ctx (reg C Q :: qin) ⊗ ctx (regs Ts ++ᶜ qf)) B :=
-  .precomp (join (reg C Q :: qin) (regs Ts ++ᶜ qf)).hom
-    (caseAt Q [] (qin ++ᶜ (regs Ts ++ᶜ qf)) fun q => readAll qin qf Ts fun v => body q v)
+/-- The same at a hybrid port: the question's classical part in the registers `Qs` (none when it is
+`Unit`), its quantum values `qin` after them; read like the fields. -/
+def answerH {P : Interface C} (Qs : List (RegTy C)) (qin qf : List C) (Ts : List (RegTy C)) {B : C}
+    (body : Vals Qs → Vals Ts → Prog P (ctx (qin ++ᶜ qf)) B) :
+    Prog P (ctx (regs Qs ++ᶜ qin) ⊗ ctx (regs Ts ++ᶜ qf)) B :=
+  .precomp (assocJoin (regs Qs) qin (regs Ts ++ᶜ qf)).hom
+    (readAll [] (qin ++ᶜ (regs Ts ++ᶜ qf)) Qs fun q => readAll qin qf Ts fun v => body q v)
 
 /-! ## Bind -/
 
@@ -155,7 +158,8 @@ def bind {Γ Δ Θ : List C} {α β : Type} : QCode P Γ Δ α → (α → QCode
   | .front Γ₁ A Γ₂ k, f => .front Γ₁ A Γ₂ (k.bind f)
   | .pair Γ₁ Γ₂ A B k, f => .pair Γ₁ Γ₂ A B (k.bind f)
   | @askC _ _ _ _ _ _ _ _ _ _ i X U _ _ q eIn eOut k, f => .askC i X U q eIn eOut fun u => (k u).bind f
-  | @askQ _ _ _ _ _ _ _ _ _ Γq Γr Γo i X U _ _ q eIn eOut k, f => .askQ Γq Γr Γo i X U q eIn eOut fun u => (k u).bind f
+  | @askQ _ _ _ _ _ _ _ _ _ Γq Γr Γo i Xs Us q eIn eOut k, f =>
+      .askQ Γq Γr Γo i Xs Us q eIn eOut fun u => (k u).bind f
 
 /-- **Compiling commutes with bind.** -/
 theorem toProg_bind {Γ Δ Θ : List C} {α β : Type} {B : C} (c : QCode P Γ Δ α)
@@ -171,7 +175,7 @@ theorem toProg_bind {Γ Δ Θ : List C} {α β : Type} {B : C} (c : QCode P Γ �
   | front Γ₁ A Γ₂ k ih => simp only [bind, toProg, ih]
   | pair Γ₁ Γ₂ A B k ih => simp only [bind, toProg, ih]
   | askC i X U q eIn eOut k ih => simp only [bind, toProg, ih]
-  | askQ Γq Γr Γo i X U q eIn eOut k ih => simp only [bind, toProg, ih]
+  | askQ Γq Γr Γo i Xs Us q eIn eOut k ih => simp only [bind, toProg, ih]
 
 end QCode
 

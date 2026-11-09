@@ -96,6 +96,11 @@ def toFront [SymmetricCategory C] (Γ₁ : List C) (A : C) (Γ₂ : List C) :
   split Γ₁ A Γ₂ ≪≫ (α_ (ctx Γ₁) A (ctx Γ₂)).symm ≪≫ whiskerRightIso (β_ (ctx Γ₁) A) (ctx Γ₂) ≪≫
     α_ A (ctx Γ₁) (ctx Γ₂) ≪≫ whiskerLeftIso A (join Γ₁ Γ₂)
 
+/-- Two contexts side by side, the first itself two: one context. -/
+def assocJoin (Γ₁ Γ₂ Γ₃ : List C) : ctx (Γ₁ ++ᶜ Γ₂) ⊗ ctx Γ₃ ≅ ctx (Γ₁ ++ᶜ (Γ₂ ++ᶜ Γ₃)) :=
+  whiskerRightIso (appendIso Γ₁ Γ₂) (ctx Γ₃) ≪≫ α_ _ _ _ ≪≫ whiskerLeftIso (ctx Γ₁) (join Γ₂ Γ₃) ≪≫
+    join Γ₁ (Γ₂ ++ᶜ Γ₃)
+
 /-- The codomain of a morphism: how a context names what an operation produced, without the
 elaborator having to know it. -/
 @[reducible] def cod {A B : C} (_ : A ⟶ B) : C := B

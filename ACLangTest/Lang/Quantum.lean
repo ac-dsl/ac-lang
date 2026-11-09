@@ -52,10 +52,10 @@ resource QBOX where
 unseal QBOX.handle_E_Peek in
 /-- Eve's peek measures what is held, and prepares it afresh; the count is untouched. -/
 example (k : ℕ) (b : Bool) :
-    kernel (QBOX.res.step (.inr .Peek)) (((), ()), (k, (b, ()))) = PMF.pure ((b, ()), (k, (true, ()))) := by
-  simp [QBOX.res, QBOX.handle_E_Peek, ACLang.QCode.answerH, ACLang.QCode.outH, ACLang.QCode.toProg, ACLang.QCode.finish, ACLang.QCode.finishH, ACLang.caseAt, ACLang.writeAll, ACLang.intro, ACLang.join, ACLang.split,
-    ACLang.appendIso, ACLang.mapAt, AC.Prog.eval, AC.Prog.precomp, meas, prep, PMF.pure_bind]
-  exact (PMF.pure_bind _ _).trans (PMF.pure_bind _ _)
+    kernel (QBOX.res.step (.inr .Peek)) ((), (k, (b, ()))) = PMF.pure ((b, ()), (k, (true, ()))) := by
+  simp [QBOX.res, QBOX.handle_E_Peek, ACLang.QCode.answerH, ACLang.QCode.outH, ACLang.QCode.toProg, ACLang.QCode.finishH, ACLang.caseAt, ACLang.readAll, ACLang.writeAll, ACLang.intro, ACLang.join, ACLang.split,
+    ACLang.appendIso, ACLang.assocJoin, ACLang.mapAt, AC.Prog.eval, AC.Prog.precomp, meas, prep, PMF.pure_bind]
+  exact (PMF.pure_bind _ _).trans ((PMF.pure_bind _ _).trans (PMF.pure_bind _ _))
 
 /-- A system of the core, its faces hybrid. -/
 example : AC.Converter AC.Interface.empty ((QBOX.H).iface ⊕ᵢ (QBOX.E).iface) := QBOX

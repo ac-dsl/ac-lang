@@ -18,7 +18,8 @@ among the arguments, in order. Its result is classical exactly when the morphism
 a measurement. One that takes no quantum value is a preparation.
 
 The state of such a declaration is `ctx (regs Ts ++ᶜ Q)`: its classical fields' registers, then its
-quantum fields. A question at a hybrid port is `ctx (reg Q :: QIn)`, at a classical one `reg Q`.
+quantum fields. A question at a hybrid port is `ctx (regs Qs ++ᶜ QIn)` (no register when its classical
+part is `Unit`), at a classical one `reg Q`.
 -/
 import ACLang.Elab.Emit
 import ACLang.Quantum.Hybrid
@@ -91,6 +92,19 @@ def clTy (s : Shape) : CommandElabM Term := prodTy s.cls
 def isClassical (s : Shape) : Bool := s.qus.isEmpty
 
 end Shape
+
+/-- The registers of a shape's classical part at a hybrid port: one, or none when there is none. -/
+def Shape.regList (s : Shape) (M : Term) : CommandElabM Term := do
+  if s.cls.isEmpty then `(([] : List (ACLang.RegTy $M)))
+  else `([ACLang.RegTy.of (C := $M) $(← s.clTy)])
+
+/-- A classical value of a shape, as the values of its registers at a hybrid port. -/
+def Shape.toVals (s : Shape) (t : Term) : CommandElabM Term := do
+  if s.cls.isEmpty then `(PUnit.unit) else `((($t : $(← s.clTy)), PUnit.unit))
+
+/-- The values of a shape's registers at a hybrid port, as a classical value of the shape. -/
+def Shape.ofVals (s : Shape) (v : Term) : CommandElabM Term := do
+  if s.cls.isEmpty then `(()) else `(($v).1)
 
 /-- The components of `A × B × C`, as written: a product is split before anything is elaborated, for
 an object of the model may coerce to a type. -/
@@ -299,7 +313,8 @@ def genReplyCore (env : QEnv) (ref : Syntax) (u : Term) (qs : Array Name) : Comm
         this `reply`"
   let (perm, _) ← arrangeTo env.M env.Γ target
   let U ← env.answer.clTy
-  frontAll perm (← `(ACLang.QCode.done (($u : $U), $(← tupleOf (env.clFields.map (·.pat))))))
+  let uv ← if env.hybridOut then env.answer.toVals u else `(($u : $U))
+  frontAll perm (← `(ACLang.QCode.done ($uv, $(← tupleOf (env.clFields.map (·.pat))))))
 
 mutual
 
@@ -402,8 +417,10 @@ partial def genCall (env : QEnv) (ref : Syntax) (a : Ask) (arg? : Option Syntax)
   let qout ← listOf env.M a.answer.qus
   let Γ'' := (lhsQs.zip a.answer.qus).map (fun (n, o) => ({ name := n, obj := o } : QVar)) ++ restV
   let body ← genQ { env with Γ := Γ'', facts } rest k?
-  frontAll perm (← `(ACLang.QCode.askQ $qin $restL $qout $(a.port) $Q $U ($q : $Q) $refl $refl
-    fun $lhsCl:term => $body))
+  let w ← fresh
+  frontAll perm (← `(ACLang.QCode.askQ $qin $restL $qout $(a.port) $(← a.payload.regList env.M)
+    $(← a.answer.regList env.M) $(← a.payload.toVals q) $refl $refl
+    fun $w:ident => let $lhsCl:term := $(← a.answer.ofVals w); $body))
 
 /-- `x <- op a q`: apply an operation, a measurement if it lands in a register. -/
 partial def genOp (env : QEnv) (lhs e : Syntax) (rest : List Syntax)
@@ -530,12 +547,15 @@ def handlerQ (env : QEnv) (payload : Shape) (P : Term) (body : Term → CommandE
   let qin ← listOf M payload.qus
   let qf ← env.qf
   let Ts ← env.Ts
-  let (qa, U) := (← listOf M env.answer.qus, ← env.answer.clTy)
-  let Q ← payload.clTy
+  let qa ← listOf M env.answer.qus
+  -- at a hybrid port the classical parts are register values (none for `Unit`)
+  let (Q, U) ← if env.hybridOut then
+      pure (← `(ACLang.Vals $(← payload.regList M)), ← `(ACLang.Vals $(← env.answer.regList M)))
+    else pure (← payload.clTy, ← env.answer.clTy)
   let v ← fresh
   let tup ← tupleOf (env.clFields.map (·.pat))
   let ty ← `($Q → ACLang.Vals $Ts → ACLang.QCode $P ($qin ++ᶜ $qf) ($qa ++ᶜ $qf) ($U × ACLang.Vals $Ts))
-  let fn ← `(fun $v:ident $tup:term => $(← body v))
+  let fn ← `(fun $v:ident $tup:term => $(← body (← if env.hybridOut then payload.ofVals v else pure v)))
   return (ty, fn)
 
 /-- The program answering a question from its handler `h`: the question's classical part looked at, the
@@ -548,9 +568,10 @@ def answerQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (h : Term) : Comman
   let qa ← listOf M env.answer.qus
   let (v, w) := (← fresh, ← fresh)
   let Q ← payload.clTy
-  let out ← if env.hybridOut then `(ACLang.QCode.outH $qa $qf $Ts) else `(ACLang.QCode.out $qa $qf $Ts)
+  let out ← if env.hybridOut then `(ACLang.QCode.outH $qa $qf $Ts $(← env.answer.regList M))
+    else `(ACLang.QCode.out $qa $qf $Ts)
   if hybridIn then
-    `(ACLang.QCode.answerH $Q $qin $qf $Ts fun $v:ident $w:ident => $out ($h $v $w))
+    `(ACLang.QCode.answerH $(← payload.regList M) $qin $qf $Ts fun $v:ident $w:ident => $out ($h $v $w))
   else
     `(ACLang.QCode.answerC $Q $qf $Ts fun $v:ident $w:ident => $out ($h $v $w))
 
