@@ -4,7 +4,8 @@
 A resource or a converter that holds quantum data — a field, or a part of a question or an answer —
 has hybrid faces (`QIface`), and its bodies are programs of the core (`ACLang.Quantum.Elab.Stmt`).
 
-What is sealed is the bodies (`N.handle_*`, `N.init`). The resource `N.res`, its system `N` and a converter `N` are reducible:
+What is sealed is the bodies (`N.handle_*`, `N.init`), each with its equation (`N.handle_*_eq`, `N.init_eq`), by
+which a proof opens it to its code. The resource `N.res`, its system `N` and a converter `N` are reducible:
 they only dispatch ports to handlers, and a proof needs their state as a type (`(N.res).State` is
 `ctx …` by reduction, not by unsealing) and their steps as the generated equations (`N.step_*`, `N.answer_*`).
 -/
@@ -53,13 +54,18 @@ def DeclCtx.emitFieldsQ (d : DeclCtx) (env : QEnv) : CommandElabM QEnv := do
     List $(d.M) := $(← listOf d.M (env.qFields.map (·.obj)))))
   return { env with fields? := some (← d.app `Fields, ← d.app `QFields) }
 
+/-- A sealed body `N.n` and its equation `N.n_eq`, by which a proof opens it to its code. -/
+def DeclCtx.emitBody (d : DeclCtx) (n : Name) (ty body : Term) : CommandElabM Unit := do
+  emit (← `(command| noncomputable def $(mkIdent (d.N ++ n)) $(d.binders)* : $ty := $body))
+  emit (← `(command| theorem $(mkIdent (d.N ++ n.appendAfter "_eq")) $(d.binders)* :
+    $(← d.app n) = ($body : $ty) := rfl))
+
 /-- `N.init`: the state prepared, as a program; and the state's object. -/
 def DeclCtx.emitInitQ (d : DeclCtx) (qfs : Array (Field × Bool)) (env : QEnv) : CommandElabM Term := do
   let S ← `(ACLang.ctx $(← stateList env))
-  emit (← `(command|
-    noncomputable def $(mkIdent (d.N ++ `init)) $(d.binders)* :
-        AC.Prog (AC.Interface.empty (C := $(d.M))) (CategoryTheory.MonoidalCategoryStruct.tensorUnit $(d.M)) $S :=
-      ACLang.QCode.toProg $(← genInitQ d.M qfs env.clFields 0 #[]) fun vals =>
+  d.emitBody `init
+    (← `(AC.Prog (AC.Interface.empty (C := $(d.M))) (CategoryTheory.MonoidalCategoryStruct.tensorUnit $(d.M)) $S))
+    (← `(ACLang.QCode.toProg $(← genInitQ d.M qfs env.clFields 0 #[]) fun vals =>
         AC.Prog.ret (ACLang.writeAll [] $(← env.qf) $(← env.Ts) vals)))
   return S
 
@@ -110,7 +116,7 @@ def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
           | _, _ => pure body) <&> (·.get!)
       -- the handler of this port, a definition of its own
       let hn := Name.mkSimple s!"handle_{f.name}_{q.tag}"
-      emit (← `(command| noncomputable def $(mkIdent (d.N ++ hn)) $(d.binders)* : $hty := $hfn))
+      d.emitBody hn hty hfn
       let prog ← answerQ env true pay (← d.app hn)
       let port ← resourcePort it.honest.size fi f q
       eqs := eqs.push (Name.mkSimple s!"step_{f.name}_{q.tag}", port, ← `(($prog).eval))
@@ -167,7 +173,7 @@ def genConvQ (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
       let (c, qn) ← pay.split (optArg h.stx[2]!) h.stx
       `(let $c:term := $v; $(← genQ { env with Γ := bindQ pay qn qFields } body.toList none))
     let hn := Name.mkSimple ("handle_" ++ "_".intercalate (l.path.map toString))
-    emit (← `(command| noncomputable def $(mkIdent (N ++ hn)) $(d.binders)* : $hty := $hfn))
+    d.emitBody hn hty hfn
     let prog ← answerQ env l.hybrid pay (← d.app hn)
     eqs := eqs.push (Name.mkSimple ("answer_" ++ "_".intercalate (l.path.map toString)), l.port, prog)
     alts := alts.push (← `(matchAltExpr| | $(l.port) => $prog))

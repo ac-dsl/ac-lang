@@ -109,6 +109,12 @@ example : AC.Converter (C := KlPMF) (QBOX.H).iface (QCHAN.H).iface := send
 example := QBOX.State_eq
 example := send.bob.State_eq
 
+/-- Each sealed body opens to its code by its equation. -/
+example := QCHAN.handle_B_Recv_eq
+example := QCHAN.init_eq
+example := send.bob.handle_B_Recv_eq
+example := send.bob.init_eq
+
 /-- A converter between hybrid faces is data (`N.hconv`), its fields with it, and the converter is
 the data's. -/
 example : ACLang.HConv (C := KlPMF) QBOX.B QCHAN.B := send.bob.hconv
