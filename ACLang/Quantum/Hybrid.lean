@@ -102,6 +102,21 @@ fields; a step reads the question's and the fields' registers, runs the handler,
   step j := (QCode.answerH (I.Q j) (I.QIn j) R.qf R.Ts fun q v =>
     QCode.outH (I.QOut j) R.qf R.Ts (I.A j) (R.handle j q v)).eval
 
+/-- A hybrid resource on two interfaces side by side, seen on the left one: the same state, its
+handlers at the left ports. -/
+@[reducible] def HRes.restrictL {I J : QIface C} (R : HRes (I.sum J)) : HRes I where
+  Ts := R.Ts
+  qf := R.qf
+  init := R.init
+  handle i := R.handle (.inl i)
+
+/-- A hybrid resource on two interfaces side by side, seen on the right one. -/
+@[reducible] def HRes.restrictR {I J : QIface C} (R : HRes (I.sum J)) : HRes J where
+  Ts := R.Ts
+  qf := R.qf
+  init := R.init
+  handle j := R.handle (.inr j)
+
 /-- **A converter between hybrid faces, as data**: as `HRes`, its handlers code that asks the inner
 face. The language emits one (`N.hconv`) for each converter from one hybrid face to another, every
 port with a handler, and the converter is `N.hconv.conv`. -/
