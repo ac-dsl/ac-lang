@@ -258,13 +258,18 @@ abbrev Fronts := Array (Term × Term × Term)
 def frontAll (ms : Fronts) (k : Term) : CommandElabM Term :=
   ms.foldrM (fun (g₁, a, g₂) acc => `(ACLang.QCode.front $g₁ $a $g₂ $acc)) k
 
-/-- Rearrange the context into the order `target`: each, from the last, brought to the front. -/
+/-- Rearrange the context into the order `target`: each, from the last, brought to the front. Values never
+moved keep their order behind the moved ones, so the longest end of `target` the context holds in order
+(not necessarily side by side) stays, and only the rest moves: the fewest `front`s. -/
 def arrangeTo (M : Term) (Γ : Array QVar) (target : Array Name) : CommandElabM (Fronts × Array QVar) := do
   let mut Γ := Γ
   let mut ms : Fronts := #[]
   let mut keep := 0
-  while keep < target.size && keep < Γ.size &&
-      Γ[Γ.size - 1 - keep]!.name == target[target.size - 1 - keep]! do
+  let mut j := Γ.size
+  while keep < target.size do
+    let t := target[target.size - 1 - keep]!
+    let some i := (List.range j).reverse.find? (Γ[·]!.name == t) | break
+    j := i
     keep := keep + 1
   for n in (target[:target.size - keep].toArray).reverse do
     let some i := Γ.findIdx? (·.name == n) | throwError "internal: `{n}` is not held"
