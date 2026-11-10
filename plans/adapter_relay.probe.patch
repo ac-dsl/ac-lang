@@ -1,0 +1,26 @@
+diff --git a/ACLang/Elab/Claim.lean b/ACLang/Elab/Claim.lean
+index 1aff3ba..a0b92ea 100644
+--- a/ACLang/Elab/Claim.lean
++++ b/ACLang/Elab/Claim.lean
+@@ -222,6 +222,21 @@ question forwarded to the components' questions of the same tag. -/
+ def genAdapter (N : Name) (inner outer : View) : CommandElabM Unit := do
+   let M ← model
+   let (I, O) := (← inner.iface, ← outer.iface)
++  -- PROBE (b): one-to-one, same types: a relay
++  let (ins, outs) := (← inner.leaves, ← outer.leaves)
++  let same (a b : Option Term) : Bool := match a, b with
++    | none, none => true | some x, some y => x.raw.structEq y.raw | _, _ => false
++  let pairs := outs.filterMap fun l => match ins.filter (·.q.tag == l.q.tag) with
++    | #[m] => if same l.q.payload m.q.payload && same l.q.answer m.q.answer then some (l, m) else none
++    | _ => none
++  if !outs.isEmpty && pairs.size == outs.size && ins.size == outs.size then
++    let ralts ← pairs.mapM fun (l, m) => `(matchAltExpr| | $(l.port) => $(m.port))
++    logInfo m!"PROBE adapter {N}: relay"
++    emit (← `(command|
++      noncomputable def $(mkIdent N) : AC.Converter (C := $M) ($I).iface ($O).iface :=
++        AC.Converter.relay (AC.Relabel.mk (fun j => match j with $ralts:matchAlt*)
++          (fun j => by cases j <;> rfl) (fun j => by cases j <;> rfl))))
++    return
+   let x ← fresh
+   let mut alts : Array (TSyntax ``matchAlt) := #[]
+   for l in ← outer.leaves do
