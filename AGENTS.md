@@ -175,7 +175,8 @@ step (read the question, read the fields, finish) and its β-law, then the hybri
 
 For proofs about worlds with quantum data (`../ac-quantum/plans/hybrid-proofs.md`):
 - the dispatch layer is reducible (`N.res`, the system `N`, hybrid converters); the bodies (`N.handle_*`, `N.init`)
-  stay sealed. `N.State_eq`, `N.Fields`, `N.QFields` are emitted, and generated types use `N.Fields`/`N.QFields`;
+  stay sealed, each with its equation (`N.handle_*_eq`, `N.init_eq`, 2026-11-10), by which a proof opens it to its
+  `QCode`. `N.State_eq`, `N.Fields`, `N.QFields` are emitted, and generated types use `N.Fields`/`N.QFields`;
 - contexts are joined by the reducible `++ᶜ` (`capp`), not `List.append`, so that generated shapes match lemmas;
 - at a hybrid port the classical part is a list of registers, `QIface.Q j : List (RegTy C)`: none for `Unit`,
   one otherwise. Questions and answers are read and written by `readAll`/`writeAll`, like the fields
