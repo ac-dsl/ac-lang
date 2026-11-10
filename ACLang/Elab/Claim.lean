@@ -218,10 +218,27 @@ def simInside (E : Term) (eve : View) (uses : Option Syntax) :
     (AC.Converter.comp (AC.Converter.parR $E $world) (AC.Converter.comp (AC.Converter.relay $rel) $sim))))
 
 /-- **The adapter**: from what blocks the components to the target's benign outside, each outside
-question forwarded to the components' questions of the same tag. -/
+question forwarded to the components' questions of the same tag. When each outside question is one
+component's, of the same types, the adapter is a relay: it passes the question on and the answer back,
+reading neither (in a quantum model, reading would measure them), and a proof sees no code in it. -/
 def genAdapter (N : Name) (inner outer : View) : CommandElabM Unit := do
   let M ← model
   let (I, O) := (← inner.iface, ← outer.iface)
+  let (ins, outs) := (← inner.leaves, ← outer.leaves)
+  let same : Option Term → Option Term → Bool
+    | none, none => true
+    | some x, some y => x.raw.structEq y.raw
+    | _, _ => false
+  let pairs := outs.filterMap fun l => match ins.filter (·.q.tag == l.q.tag) with
+    | #[m] => if same l.q.payload m.q.payload && same l.q.answer m.q.answer then some (l, m) else none
+    | _ => none
+  if !outs.isEmpty && pairs.size == outs.size && ins.size == outs.size then
+    let alts ← pairs.mapM fun (l, m) => `(matchAltExpr| | $(l.port) => $(m.port))
+    emit (← `(command|
+      noncomputable def $(mkIdent N) : AC.Converter (C := $M) ($I).iface ($O).iface :=
+        AC.Converter.relay (AC.Relabel.mk (fun j => match j with $alts:matchAlt*)
+          (fun j => by cases j <;> rfl) (fun j => by cases j <;> rfl))))
+    return
   let x ← fresh
   let mut alts : Array (TSyntax ``matchAlt) := #[]
   for l in ← outer.leaves do

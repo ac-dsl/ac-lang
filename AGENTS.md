@@ -185,6 +185,12 @@ For proofs about worlds with quantum data (`../ac-quantum/plans/hybrid-proofs.md
   hybrid face to another, with a handler at every port, is `N.hconv : HConv I J` and `N := N.hconv.conv`
   (`ACLang/Quantum/Hybrid.lean`). General theorems quantify over the data (ac-helpers `Target/InterpRun`, `Target/Leaf`).
 
+**Adapters** (2026-11-10, measured by a probe before adopting, numbers in
+`../ac-quantum/plans/benchmarks.md`): a claim's adapter (from what blocks the components to the target's benign
+outside) is a relay when each outside question is one component's, of the same types (`genAdapter`), and classical
+code otherwise (fan-out, as `post_secure`'s). A relay reads neither question nor answer: in a quantum model reading
+would measure them, and availability against it is one converter simulation with no β. The pad went 42.1k -> 41.5k.
+
 ## Findings from ac-quantum and ac-bb84 (2026-11-05)
 
 Writing the quantum toys and BB84's specification on the real quantum model (`../ac-quantum`,

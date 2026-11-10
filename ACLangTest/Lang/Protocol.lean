@@ -235,6 +235,36 @@ where
 
 example : Prop := forward_secure.statement M
 
+-- #region adapter
+-- A wire forwarded is a wire: the target's one benign question (`Flush`) is the component's, of the same
+-- type, so the claim's adapter is a relay, which reads neither the question nor the answer.
+protocol wfwd where
+  assumes w : WIRE M
+  builds  w2 : WIRE M
+
+  converter alice at A :=
+    on out.Put x =>
+      w.Put x
+      reply out.Done
+
+  converter bob at B :=
+    on out.Take =>
+      v <- w.Take
+      reply out.Got v
+
+claim wfwd_secure : [ w : WIRE M ] -[ wfwd, 0 ]-> w2 : WIRE M
+where
+  simulator sim :=
+    on out.w.Read =>
+      v <- w2.Read
+      reply out.w.Wire v
+    on out.w.Inject x =>
+      w2.Inject x
+      reply out.w.Done
+
+example : ∃ m, wfwd_secure.adapter M = AC.Converter.relay m := ⟨_, by rw [wfwd_secure.adapter]⟩
+-- #endregion
+
 end ACLangTest.Protocol
 
 end
