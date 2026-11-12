@@ -67,6 +67,7 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
   composed by `‖`/`;` (8 keys: ~38k), or written as one resource. A balanced nest was priced by hand
   (2026-11-02, `plans/cheap-proofs.md` C0): -24% at 8 pieces, -43% at 16, -59% at 32 (64 right-nested does not finish); not worth the elaborator
   change at realistic widths. Full table: `plans/cheap-proofs.md`, C0. Reopen only for worlds of 32+ resources.
+- **F17 (fixed 2026-11-12)**: `resource N := B with …` gave a *hybrid* `N` faces of its own (only the classical path aliased `B`'s), so an assumption could not compare a hybrid resource with its variant. `aliasFace` takes the faces' kind; `elabResourceQ` takes `facesOf` (test: `QCHAN'`, `chan_blind`).
 - **F16 (fixed 2026-11-03)**: a protocol assuming or building a `resource N := B with …` named `N.A.Tag.C`, which does not
   exist (faces are aliases of `B`'s). `withBaseExt`/`portOwner` (`Elab/View.lean`) send it to `B`'s tags
   (`ACLangTest/Lang/Derived.lean`). Found by ac-classical's `ACClassicalTest/VCVio/Lock.lean`.
