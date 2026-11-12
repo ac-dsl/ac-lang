@@ -81,6 +81,14 @@ resource QCHAN where
     reply B.Got z
   rule waiting: on E.Waiting do reply E.Is full
 
+-- A hybrid resource declared from another is on its faces: the two are compared on one interface.
+resource QCHAN' := QCHAN with
+  rule waiting: on E.Waiting do reply E.Is false
+
+assumption chan_blind : eps_q := QCHAN ~[eps_q] QCHAN'
+
+example : AC.Err ((QCHAN.H).iface ⊕ᵢ (QCHAN.E).iface) := eps_q
+
 -- Nobody attacking: nobody peeks.
 blocking quiet for E of QBOX := skip
 blocking quietC for E of QCHAN := skip

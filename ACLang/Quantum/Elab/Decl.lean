@@ -84,14 +84,18 @@ def holdsQuantum (M : Term) (params : Array Syntax) (fields : Array Field) (qs :
       if !(← shapeOf M params t).isClassical then return true
   return false
 
-/-- **Elaborate a resource that holds quantum data**: its faces hybrid, its rules programs. -/
-def elabResourceQ (stx : Syntax) (it : Items) : CommandElabM Unit := do
+/-- **Elaborate a resource that holds quantum data**: its faces hybrid, its rules programs; with `facesOf := B`,
+on `B`'s faces. -/
+def elabResourceQ (stx : Syntax) (it : Items) (facesOf : Option Name := none) : CommandElabM Unit := do
   let (M, params) := (← model, stx[2]!.getArgs)
   let (qfs, cl, qFields) ← splitFields M params it.fields
   let d ← declCtx stx[1]!.getId params (cl.map (·.type) ++ (← heldQ M params (it.faces.flatMap (·.questions))))
     stx[4]!
   let faces := it.honest.push it.eve
-  for f in faces do genFaceQ d.N M params d.binders f
+  for f in faces do
+    match facesOf with
+    | some B => aliasFace d B f `ACLang.QIface
+    | none => genFaceQ d.N M params d.binders f
   let (H, E, O) ← d.emitFaces `ACLang.QIface it.honest
   let env0 ← d.emitFieldsQ { M, params, Γ := #[], qFields, clFields := cl, answer := {}, hybridOut := true }
   let S ← d.emitInitQ qfs env0

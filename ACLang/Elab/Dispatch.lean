@@ -27,11 +27,11 @@ def genConv (N : Name) (inner outer : View) (fields : Array Field) (handlers : A
 def elabResource (stx : Syntax) (facesOf : Option Name := none) : CommandElabM Unit := do
   let it ← readResource stx
   if ← holdsQuantum (← model) stx[2]!.getArgs it.fields (it.faces.flatMap (·.questions)) then
-    elabResourceQ stx it
+    elabResourceQ stx it facesOf
   else elabResourceC stx it facesOf
 
 /-- **Elaborate `resource N := M with …`**: `M`'s declaration, its named rules replaced, on `M`'s
-faces (classical resources): `N` and `M` have one interface, so that an assumption can compare
+faces (classical or hybrid): `N` and `M` have one interface, so that an assumption can compare
 them. -/
 def elabResourceWith (stx : Syntax) : CommandElabM Unit := do
   let base ← liftCoreM <| realizeGlobalConstNoOverloadWithInfo stx[3]!
