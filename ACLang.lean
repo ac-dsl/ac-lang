@@ -18,6 +18,7 @@ What generated code is made of (`ACLang.Target`):
 | `ACLang.Target.Context.{Defs,Basic}` | contexts of quantum data; the program combinators / the equations that run them |
 | `ACLang.Target.Code` | quantum code as Lean data (`QCode`, indexed by the quantum values held), compiled once into the core (`QCode.toProg`); the closing morphism of a body (`finish`) |
 | `ACLang.Target.Registers` | a state's classical registers, read and written as one tuple |
+| `ACLang.Target.Footprint` | a handler acting on the fields it uses alone (`actH`): quantum fields picked (`act`), classical fields looked at from the end of the state (`lookAt`) |
 | `ACLang.Target.Sample` | uniform sampling, as a class per type, with the laws a coupling uses |
 | `ACLang.Target.Classical` | which Lean types a model can hold (`Classical`, `CanHold`): the model's own registers and draws |
 | `ACLang.Target.Eff.{Defs,Basic}` | classical code as Lean data (a free monad), compiled once into the core; classical handlers / what compiled code does |

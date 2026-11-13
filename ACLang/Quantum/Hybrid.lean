@@ -15,6 +15,7 @@ whose faces are hybrid, or that holds quantum data, is compiled with the context
 -/
 import ACLang.Target.Registers
 import ACLang.Target.Code
+import ACLang.Target.Footprint
 
 universe v u
 

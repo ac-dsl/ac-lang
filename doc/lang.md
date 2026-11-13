@@ -596,7 +596,7 @@ structure QIface where
   /-- The answer's quantum parts. -/
   QOut : Port → List C
 ```
-<sub>`ACLang.QIface` — ACLang/Quantum/Hybrid.lean:28</sub>
+<sub>`ACLang.QIface` — ACLang/Quantum/Hybrid.lean:29</sub>
 
 Two kinds of data are kept apart. **Classical data is Lean**: the state's classical fields are read
 on entry and written back at `reply`, a classical answer or measurement outcome is looked at as it
