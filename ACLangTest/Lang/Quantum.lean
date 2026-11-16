@@ -49,13 +49,17 @@ resource QBOX where
     reply E.Saw b
 -- #endregion
 
-unseal QBOX.handle_E_Peek in
 /-- Eve's peek measures what is held, and prepares it afresh; the count is untouched. -/
 example (k : ℕ) (b : Bool) :
     kernel (QBOX.res.step (.inr .Peek)) ((), (k, (b, ()))) = PMF.pure ((b, ()), (k, (true, ()))) := by
-  simp [QBOX.res, QBOX.handle_E_Peek, ACLang.QCode.answerH, ACLang.QCode.outH, ACLang.QCode.toProg, ACLang.QCode.finishH, ACLang.caseAt, ACLang.readAll, ACLang.writeAll, ACLang.intro, ACLang.join, ACLang.split,
-    ACLang.appendIso, ACLang.assocJoin, ACLang.mapAt, AC.Prog.eval, AC.Prog.precomp, meas, prep, PMF.pure_bind]
-  exact (PMF.pure_bind _ _).trans ((PMF.pure_bind _ _).trans (PMF.pure_bind _ _))
+  simp only [QBOX.res, HRes.step, QBOX.hres, actH, act, cross, QBOX.handle_E_Peek_eq, QCode.answerH, QCode.outF,
+    QCode.finishF, writeSide, QCode.toProg, AC.Prog.precomp, QBOX.QFields, readAll, caseAt, writeAll, intro, mapAt,
+    assocJoin, pick, AC.Prog.eval, join, split, appendIso, meas, prep, Iso.trans_hom, Iso.trans_inv, Iso.symm_hom,
+    Iso.symm_inv, whiskerRightIso_hom, whiskerLeftIso_hom, whiskerRightIso_inv, whiskerLeftIso_inv, kernel_comp,
+    kernel_whiskerLeft, kernel_whiskerRight, kernel_associator_hom, kernel_associator_inv, kernel_braiding_hom,
+    kernel_leftUnitor_hom, kernel_leftUnitor_inv, kernel_rightUnitor_hom, kernel_rightUnitor_inv, kernel_id,
+    register_case, kernel_caseK, kernel_point, PMF.pure_bind, PMF.bind_bind]
+  exact (PMF.pure_bind _ _).trans (PMF.pure_bind _ _)
 
 /-- A system of the core, its faces hybrid. -/
 example : AC.Converter AC.Interface.empty ((QBOX.H).iface ⊕ᵢ (QBOX.E).iface) := QBOX

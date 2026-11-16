@@ -101,44 +101,55 @@ def elabResourceQ (stx : Syntax) (it : Items) (facesOf : Option Name := none) : 
   let S ← d.emitInitQ qfs env0
   -- the rules: tried in order, a guarded one falling through to the next
   let mut alts : Array (TSyntax ``matchAlt) := #[]
+  let mut mcAlts : Array (TSyntax ``matchAlt) := #[]
+  let mut mqAlts : Array (TSyntax ``matchAlt) := #[]
   let mut eqs : Array (Name × Term × Term) := #[]
   for h : fi in [0:faces.size] do
     let f := faces[fi]
     for q in f.questions do
       let rs := it.rules.filter fun r => r.face == f.name && r.tag == q.tag
       let (pay, ans) := (← shapeOf M params q.payload, ← shapeOf M params q.answer)
-      let env := { env0 with answer := ans }
+      -- the handler holds its footprint alone: the fields its rules name
+      let (mc, mq, ro, own, held) ← footprint cl qFields
+        (rs.flatMap fun r => r.body ++ (r.guard.map (·.raw)).toArray)
+      let env := { env0 with answer := ans, clFields := own, roFields := ro, qFields := held }
       let (rs, covered) ← rulesFor f.name rs q
-      let (hty, hfn) ← withRef q.ref <| handlerQ env pay (← `(AC.Interface.empty (C := $M))) fun v => do
+      let (hty, hfn) ← withRef q.ref <| handlerF env pay (← `(AC.Interface.empty (C := $M))) mc mq fun v => do
         let last ← if covered then pure none
-          else some <$> genReplyCore { env with Γ := env.Γ ++ qFields } q.ref (← `(())) #[]
+          else some <$> genReplyCore { env with Γ := env.Γ ++ held } q.ref (← `(())) #[]
         rs.foldrM (init := last) (fun r next => do
           let (c, qn) ← pay.split r.pat r.ref
-          let body ← `(let $c:term := $v; $(← genQ { env with Γ := bindQ pay qn qFields } r.body.toList none))
+          let body ← `(let $c:term := $v; $(← genQ { env with Γ := bindQ pay qn held } r.body.toList none))
           match r.guard, next with
           | some g, some next => `(if $g then $body else $next)
           | _, _ => pure body) <&> (·.get!)
       -- the handler of this port, a definition of its own
       let hn := Name.mkSimple s!"handle_{f.name}_{q.tag}"
       d.emitBody hn hty hfn
-      let prog ← answerQ env true pay (← d.app hn)
       let port ← resourcePort it.honest.size fi f q
-      eqs := eqs.push (Name.mkSimple s!"step_{f.name}_{q.tag}", port, ← `(($prog).eval))
+      eqs := eqs.push (Name.mkSimple s!"step_{f.name}_{q.tag}", port, ← stepF env pay mc mq (← d.app hn))
       alts := alts.push (← `(matchAltExpr| | $port => $(← d.app hn)))
-  if alts.isEmpty then alts := alts.push (← `(matchAltExpr| | j => nomatch j))
+      mcAlts := mcAlts.push (← `(matchAltExpr| | $port => $mc))
+      mqAlts := mqAlts.push (← `(matchAltExpr| | $port => $mq))
+  if alts.isEmpty then
+    alts := alts.push (← `(matchAltExpr| | j => nomatch j))
+    mcAlts := mcAlts.push (← `(matchAltExpr| | j => nomatch j))
+    mqAlts := mqAlts.push (← `(matchAltExpr| | j => nomatch j))
   -- the resource as data (`N.hres`), and the resource it stands for (`N.res`)
   emit (← `(command|
     @[reducible] noncomputable def $(mkIdent (d.N ++ `hres)) $(d.binders)* : ACLang.HRes ($O) where
       Ts := $(← d.app `Fields)
       qf := $(← d.app `QFields)
       init := ($(← d.app `init)).eval
+      mc := fun j => match j with $mcAlts:matchAlt*
+      mq := fun j => match j with $mqAlts:matchAlt*
       handle := fun j => match j with $alts:matchAlt*))
   emit (← `(command|
     @[reducible] noncomputable def $(mkIdent (d.N ++ `res)) $(d.binders)* : AC.Resource (C := $M) ($O).iface :=
       ($(← d.app `hres)).res))
   -- its state, as an equation, so that a proof can name it without unfolding the resource
   emit (← `(command| theorem $(mkIdent (d.N ++ `State_eq)) $(d.binders)* : ($(← d.app `res)).State = $S := rfl))
-  -- one equation per port, so that a proof rewrites a step to its body without unfolding the resource
+  -- one equation per port, so that a proof rewrites a step to its handler without unfolding the resource
   for (nm, port, rhs) in eqs do
     emit (← `(command|
       theorem $(mkIdent (d.N ++ nm)) $(d.binders)* : ($(← d.app `res)).step $port = $rhs := rfl))

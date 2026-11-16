@@ -81,9 +81,12 @@ def QIface.sumRelabel (I J : QIface C) : Relabel (I.sum J).iface (I.iface ⊕ᵢ
     | .inr j => R.step (.inr j)
 
 /-- **A hybrid resource, as data**: the registers of its classical fields, its quantum fields, the
-preparation of its state, and at each port the handler, from the question's classical part and the
-fields' values to quantum code. The language emits one (`N.hres`) for each resource holding quantum
-data, and the resource is `N.hres.res`: proofs state facts about the data, the core reads the resource. -/
+preparation of its state, and at each port its footprint and its handler. The footprint says how the handler uses
+each classical field (`mc`: not at all, reading it, or owning it) and which quantum fields it holds (`mq`); the
+handler gets the question's classical part and the values of the fields it reads and owns, holds the quantum fields
+it holds, and gives back the new values of the fields it owns. The language emits one (`N.hres`) for each resource
+holding quantum data, and the resource is `N.hres.res`: proofs state facts about the data, the core reads the
+resource. -/
 structure HRes (I : QIface C) where
   /-- The classical fields' registers. -/
   Ts : List (RegTy C)
@@ -91,17 +94,29 @@ structure HRes (I : QIface C) where
   qf : List C
   /-- The state, prepared. -/
   init : 𝟙_ C ⟶ ctx (regs Ts ++ᶜ qf)
+  /-- How the handler at each port uses each classical field. -/
+  mc : I.Port → List Use
+  /-- The quantum fields the handler at each port holds. -/
+  mq : I.Port → List Bool
   /-- The handler at each port. -/
-  handle : (j : I.Port) → Vals (I.Q j) → Vals Ts →
-    QCode (Interface.empty (C := C)) (I.QIn j ++ᶜ qf) (I.QOut j ++ᶜ qf) (Vals (I.A j) × Vals Ts)
+  handle : (j : I.Port) → Vals (I.Q j) → Vals (readT (mc j) Ts) → Vals (ownT (mc j) Ts) →
+    QCode (Interface.empty (C := C)) (I.QIn j ++ᶜ pick (mq j) qf) (I.QOut j ++ᶜ pick (mq j) qf)
+      (Vals (I.A j) × Vals (ownT (mc j) Ts))
+
+/-- **The step at a port**, on its footprint (`actH`): the question read, the handler run, its answer and its
+owned fields written; the other fields untouched. -/
+@[reducible] def HRes.step {I : QIface C} (R : HRes I) (j : I.Port) :
+    I.iface.In j ⊗ ctx (regs R.Ts ++ᶜ R.qf) ⟶ I.iface.Out j ⊗ ctx (regs R.Ts ++ᶜ R.qf) :=
+  actH (R.mq j) R.qf (R.mc j) R.Ts fun r o =>
+    (QCode.answerH (I.Q j) (I.QIn j) (pick (R.mq j) R.qf) [] fun q _ =>
+      QCode.outF (I.QOut j) (pick (R.mq j) R.qf) (ownT (R.mc j) R.Ts) (I.A j) (R.handle j q r o)).eval
 
 /-- The resource a hybrid resource's data stand for: its state the fields' registers then its quantum
-fields; a step reads the question's and the fields' registers, runs the handler, writes them back. -/
+fields; its steps act on their footprints. -/
 @[reducible] def HRes.res {I : QIface C} (R : HRes I) : Resource I.iface where
   State := ctx (regs R.Ts ++ᶜ R.qf)
   init := R.init
-  step j := (QCode.answerH (I.Q j) (I.QIn j) R.qf R.Ts fun q v =>
-    QCode.outH (I.QOut j) R.qf R.Ts (I.A j) (R.handle j q v)).eval
+  step := R.step
 
 /-- A hybrid resource on two interfaces side by side, seen on the left one: the same state, its
 handlers at the left ports. -/
@@ -109,6 +124,8 @@ handlers at the left ports. -/
   Ts := R.Ts
   qf := R.qf
   init := R.init
+  mc i := R.mc (.inl i)
+  mq i := R.mq (.inl i)
   handle i := R.handle (.inl i)
 
 /-- A hybrid resource on two interfaces side by side, seen on the right one. -/
@@ -116,6 +133,8 @@ handlers at the left ports. -/
   Ts := R.Ts
   qf := R.qf
   init := R.init
+  mc j := R.mc (.inr j)
+  mq j := R.mq (.inr j)
   handle j := R.handle (.inr j)
 
 /-- **A converter between hybrid faces, as data**: as `HRes`, its handlers code that asks the inner

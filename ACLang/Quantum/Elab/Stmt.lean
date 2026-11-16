@@ -180,8 +180,11 @@ structure QEnv where
   Γ : Array QVar
   /-- The quantum fields, as declared. -/
   qFields : Array QVar
-  /-- The classical fields, as declared: Lean locals, read on entry. -/
+  /-- The classical fields, as declared: Lean locals, read on entry. (A resource's handler: the fields it owns,
+  given back at `reply`.) -/
   clFields : Array Field
+  /-- A resource's handler: the classical fields it only reads, Lean locals too. -/
+  roFields : Array Field := #[]
   /-- What the dominating guards established (**S9**). -/
   facts : Facts := []
   /-- The answer being produced, and whether its port is hybrid. -/
@@ -208,7 +211,7 @@ def has (e : QEnv) (n : Name) : Bool := e.Γ.any (·.name == n)
 def isQField (e : QEnv) (n : Name) : Bool := e.qFields.any (·.name == n)
 /-- Whether `n` is a classical field. -/
 def isClField (e : QEnv) (n : Name) : Bool :=
-  e.clFields.any fun f => (patVars f.pat).any (·.getId == n)
+  (e.clFields ++ e.roFields).any fun f => (patVars f.pat).any (·.getId == n)
 /-- The facts that still hold once the names `p` binds are bound anew. -/
 def rebind (e : QEnv) (p : Syntax) : Facts := (patVars p).foldl (fun f v => f.forget v.getId) e.facts
 /-- The quantum value at `i`, renamed `n`. -/
@@ -562,6 +565,57 @@ def handlerQ (env : QEnv) (payload : Shape) (P : Term) (body : Term → CommandE
   let ty ← `($Q → ACLang.Vals $Ts → ACLang.QCode $P ($qin ++ᶜ $qf) ($qa ++ᶜ $qf) ($U × ACLang.Vals $Ts))
   let fn ← `(fun $v:ident $tup:term => $(← body (← if env.hybridOut then payload.ofVals v else pure v)))
   return (ty, fn)
+
+/-- The names a body assigns to. -/
+partial def assignedNames (s : Syntax) : Array Name :=
+  if s.isOfKind ``AcSpec.sAssign then #[s[0]!.getId]
+  else s.getArgs.foldl (fun acc a => acc ++ assignedNames a) #[]
+
+/-- **A resource's handler's footprint**, from its rules: a classical field assigned is owned, one named otherwise is
+read, the others untouched; a quantum field named is held. The masks, and the fields read, owned and held. -/
+def footprint (cl : Array Field) (qFields : Array QVar) (syns : Array Syntax) :
+    CommandElabM (Term × Term × Array Field × Array Field × Array QVar) := do
+  let named := syns.flatMap idents
+  let asg := syns.flatMap assignedNames
+  let mut uses : Array Term := #[]
+  let mut ro : Array Field := #[]
+  let mut own : Array Field := #[]
+  for f in cl do
+    let vs := (patVars f.pat).map (·.getId)
+    if vs.any asg.contains then
+      uses := uses.push (← `(ACLang.Use.own)); own := own.push f
+    else if vs.any named.contains then
+      uses := uses.push (← `(ACLang.Use.read)); ro := ro.push f
+    else uses := uses.push (← `(ACLang.Use.none))
+  let mq ← qFields.mapM fun q => if named.contains q.name then `(true) else `(false)
+  let mcT ← if uses.isEmpty then `(([] : List ACLang.Use)) else `([$uses,*])
+  let mqT ← if mq.isEmpty then `(([] : List Bool)) else `([$mq,*])
+  return (mcT, mqT, ro, own, qFields.filter fun q => named.contains q.name)
+
+/-- **A resource's handler on its footprint**: the function from the question's classical part, the values of the
+fields it reads and of those it owns, to quantum code holding the quantum fields it holds; and its type. -/
+def handlerF (env : QEnv) (payload : Shape) (P mc mq : Term) (body : Term → CommandElabM Term) :
+    CommandElabM (Term × Term) := do
+  let M := env.M
+  let (qin, qa, qf, Ts) := (← listOf M payload.qus, ← listOf M env.answer.qus, ← env.qf, ← env.Ts)
+  let (Q, U) := (← `(ACLang.Vals $(← payload.regList M)), ← `(ACLang.Vals $(← env.answer.regList M)))
+  let v ← fresh
+  let ty ← `($Q → ACLang.Vals (ACLang.readT $mc $Ts) → ACLang.Vals (ACLang.ownT $mc $Ts) →
+    ACLang.QCode $P ($qin ++ᶜ ACLang.pick $mq $qf) ($qa ++ᶜ ACLang.pick $mq $qf)
+      ($U × ACLang.Vals (ACLang.ownT $mc $Ts)))
+  let fn ← `(fun $v:ident $(← tupleOf (env.roFields.map (·.pat))):term
+    $(← tupleOf (env.clFields.map (·.pat))):term => $(← body (← payload.ofVals v)))
+  return (ty, fn)
+
+/-- A resource's step at a port, from its handler `h` on its footprint (as `ACLang.HRes.step`). -/
+def stepF (env : QEnv) (payload : Shape) (mc mq h : Term) : CommandElabM Term := do
+  let M := env.M
+  let (qin, qa, qf, Ts) := (← listOf M payload.qus, ← listOf M env.answer.qus, ← env.qf, ← env.Ts)
+  let (r, o, q) := (← fresh, ← fresh, ← fresh)
+  `(ACLang.actH $mq $qf $mc $Ts fun $r:ident $o:ident =>
+    (ACLang.QCode.answerH $(← payload.regList M) $qin (ACLang.pick $mq $qf) [] fun $q:ident _ =>
+      ACLang.QCode.outF $qa (ACLang.pick $mq $qf) (ACLang.ownT $mc $Ts) $(← env.answer.regList M)
+        ($h $q $r $o)).eval)
 
 /-- The program answering a question from its handler `h`: the question's classical part looked at, the
 classical fields read, then `h` of their values, compiled with what finishes every body. -/
