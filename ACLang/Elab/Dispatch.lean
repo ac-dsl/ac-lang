@@ -15,6 +15,7 @@ open Lean Elab Command Lean.Parser.Term
 /-- Does a converter hold quantum data, or sit on a hybrid face? -/
 def isQuantumConv (inner outer : View) (fields : Array Field) (params : Array Syntax := #[]) :
     CommandElabM Bool := do
+  if acspec.hybrid.get (← getOptions) then return true
   return inner.hybrid || outer.hybrid || (← fields.anyM fun f => do isQuantumType (← model) params f.type)
 
 /-- **Generate a converter** `N`, from its state and handlers. -/

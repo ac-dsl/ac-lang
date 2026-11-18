@@ -78,6 +78,7 @@ def bindQ (pay : Shape) (qn : Array Syntax) (qFields : Array QVar) : Array QVar 
 /-- Does a declaration hold quantum data: a field, or a part of a question or an answer? -/
 def holdsQuantum (M : Term) (params : Array Syntax) (fields : Array Field) (qs : Array Question) :
     CommandElabM Bool := do
+  if acspec.hybrid.get (← getOptions) then return true
   for f in fields do if ← isQuantumType M params f.type then return true
   for q in qs do
     for t in #[q.payload, q.answer] do

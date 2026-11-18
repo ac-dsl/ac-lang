@@ -28,6 +28,14 @@ def model : CommandElabM Term := do
   if m.isEmpty then throwError "no model: say `model M` before the first specification"
   return mkIdent m.toName
 
+/-- **Compile every declaration in the hybrid form**, as one holding quantum data is: classical ports become hybrid
+ports with no quantum parts. A file whose claims mix classical and quantum declarations sets it, so that its worlds
+have one form (one interface shape, `HRes`/`HConv` data) for hybrid fusion. -/
+register_option acspec.hybrid : Bool := {
+  defValue := false
+  descr := "compile every declaration in the hybrid form, so that a file's worlds have one form"
+}
+
 /-- Print every generated command. -/
 register_option acspec.debug : Bool := {
   defValue := false
