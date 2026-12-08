@@ -299,6 +299,7 @@ instance : ACLang.Classical KlPMF where
   canBool := trivial
   canOption _ _ := trivial
   canProd _ _ _ _ := trivial
+  canEquiv _ _ := trivial
 
 instance (X : Type) : ACLang.CanHold KlPMF X := ⟨trivial⟩
 

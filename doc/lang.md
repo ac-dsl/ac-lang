@@ -62,6 +62,8 @@ class Classical (C : Type u) [Category.{v} C] [MonoidalCategory C] [SymmetricCat
   canBool : Can Bool
   canOption : ∀ X, Can X → Can (Option X)
   canProd : ∀ X Y, Can X → Can Y → Can (X × Y)
+  /-- Equivalent types can be held alike (e.g. a generated state `structure` equivalent to a product). -/
+  canEquiv : ∀ {X Y : Type}, (X ≃ Y) → Can X → Can Y
 ```
 <sub>`ACLang.Classical` — ACLang/Target/Classical.lean:26</sub>
 
@@ -73,7 +75,7 @@ class CanHold (C : Type u) [Category.{v} C] [MonoidalCategory C] [SymmetricCateg
   /-- The model says so. -/
   can : Classical.Can C X
 ```
-<sub>`ACLang.CanHold` — ACLang/Target/Classical.lean:46</sub>
+<sub>`ACLang.CanHold` — ACLang/Target/Classical.lean:48</sub>
 
 The classical model holds every type, a quantum one only finite types. Generated code records only
 the proposition `CanHold M τ`, so every register a specification uses is the model's own. When a
@@ -580,23 +582,27 @@ A declaration may hold data the model cannot copy — an object of the model, in
 a question or an answer. Its faces are then **hybrid**, and its bodies are programs of the core,
 not classical code:
 
-A **hybrid interface**: at each port, the classical parts of the question and the answer, and
-their quantum parts.
+A **hybrid interface**: at each port, one classical type and an optional quantum object for the
+question and for the answer.
 
 ```lean
 structure QIface where
   /-- The ports. -/
   Port : Type
-  /-- The registers of the question's classical part: none when it is `Unit`. -/
-  Q : Port → List (RegTy C)
-  /-- The registers of the answer's classical part. -/
-  A : Port → List (RegTy C)
-  /-- The question's quantum parts. -/
-  QIn : Port → List C
-  /-- The answer's quantum parts. -/
-  QOut : Port → List C
+  /-- The question's classical type (`Unit` when none). -/
+  Q : Port → Type
+  /-- The question's optional quantum object (`none` when purely classical). -/
+  qIn : Port → Option C
+  /-- The answer's classical type (`Unit` when none). -/
+  A : Port → Type
+  /-- The answer's optional quantum object (`none` when purely classical). -/
+  qOut : Port → Option C
+  /-- Every question's classical type can be held. -/
+  canQ : ∀ j, CanHold C (Q j)
+  /-- Every answer's classical type can be held. -/
+  canA : ∀ j, CanHold C (A j)
 ```
-<sub>`ACLang.QIface` — ACLang/Quantum/Hybrid.lean:29</sub>
+<sub>`ACLang.QIface` — ACLang/Quantum/Hybrid.lean:50</sub>
 
 Two kinds of data are kept apart. **Classical data is Lean**: the state's classical fields are read
 on entry and written back at `reply`, a classical answer or measurement outcome is looked at as it

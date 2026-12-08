@@ -106,6 +106,8 @@ scoped syntax (name := rule)
   "rule " ident (" (" ident " in " "{" ident,* "}" ")")? " : " acTrigger : acItem
 /-- A handler: the outside question it answers, and a body. -/
 scoped syntax (name := handler) "on " ident (colGt term:max)? unicode(" ⇒ ", " => ") acBody : acItem
+/-- A reusable state-updating helper inside a converter or simulator. -/
+scoped syntax (name := helperDecl) "helper " ident " := " acBody : acItem
 /-- What a party does once corrupted: `passive` (it reports to the adversary), `active` (the
 adversary drives it), or handlers of its own on an adversary face. -/
 scoped syntax (name := corruptPreset) "corrupted" ": " (&"passive" <|> &"active") : acItem

@@ -39,6 +39,8 @@ class Classical (C : Type u) [Category.{v} C] [MonoidalCategory C] [SymmetricCat
   canBool : Can Bool
   canOption : ∀ X, Can X → Can (Option X)
   canProd : ∀ X Y, Can X → Can Y → Can (X × Y)
+  /-- Equivalent types can be held alike (e.g. a generated state `structure` equivalent to a product). -/
+  canEquiv : ∀ {X Y : Type}, (X ≃ Y) → Can X → Can Y
 
 variable {C : Type u} [Category.{v} C] [MonoidalCategory C] [SymmetricCategory C] [Model C]
   [Classical C]
@@ -54,6 +56,10 @@ instance : CanHold C Bool := ⟨Classical.canBool⟩
 instance (X : Type) [h : CanHold C X] : CanHold C (Option X) := ⟨Classical.canOption X h.can⟩
 instance (X Y : Type) [h : CanHold C X] [h' : CanHold C Y] : CanHold C (X × Y) :=
   ⟨Classical.canProd X Y h.can h'.can⟩
+
+/-- Any type equivalent to one the model can hold can itself be held. -/
+theorem CanHold.ofEquiv {X Y : Type} (e : X ≃ Y) [h : CanHold C X] : CanHold C Y :=
+  ⟨Classical.canEquiv e h.can⟩
 
 /-- The register for a type the model can hold: the model's own. -/
 instance (priority := low) CanHold.register (X : Type) [h : CanHold C X] : Register C X :=

@@ -15,10 +15,8 @@ What generated code is made of (`ACLang.Target`):
 
 | Module | Contents |
 |---|---|
-| `ACLang.Target.Context.{Defs,Basic}` | contexts of quantum data; the program combinators / the equations that run them |
-| `ACLang.Target.Code` | quantum code as Lean data (`QCode`, indexed by the quantum values held), compiled once into the core (`QCode.toProg`); the closing morphism of a body (`finish`) |
+| `ACLang.Target.Context.{Defs,Basic}` | contexts of registers; the program combinators / the equations that run them |
 | `ACLang.Target.Registers` | a state's classical registers, read and written as one tuple |
-| `ACLang.Target.Footprint` | a handler acting on the fields it uses alone (`actH`): quantum fields picked (`act`), classical fields looked at from the end of the state (`lookAt`) |
 | `ACLang.Target.Sample` | uniform sampling, as a class per type, with the laws a coupling uses |
 | `ACLang.Target.Classical` | which Lean types a model can hold (`Classical`, `CanHold`): the model's own registers and draws |
 | `ACLang.Target.Eff.{Defs,Basic}` | classical code as Lean data (a free monad), compiled once into the core; classical handlers / what compiled code does |
@@ -38,9 +36,10 @@ converter sees them), `Decl` (what every generator shares), `Resource`, `Convert
 
 | Module | Contents |
 |---|---|
-| `ACLang.Quantum.Hybrid` | faces that carry quantum data (`QIface`): classical parts in a register, quantum parts beside it |
-| `ACLang.Quantum.Elab.Stmt` | bodies holding quantum data, as `QCode` |
-| `ACLang.Quantum.Elab.Decl` | resources and converters that hold quantum data |
+| `ACLang.Quantum.Hybrid` | flat hybrid IR: `QIface` (optional quantum payloads), `HProg`, and `HSystem` |
+| `ACLang.Quantum.Fusion` | flat hybrid fusion combinators (`par`, `stack`, `besideL`, `besideR`, `mapQ`, `relabel`, `ofClassical`, `homOn_of_ports`, `hom_of_ports`) |
+| `ACLang.Quantum.Elab.Stmt` | bodies holding quantum data, compiled directly to `HProg` |
+| `ACLang.Quantum.Elab.Decl` | resources and converters that hold quantum data, compiled to `HSystem` |
 
 ## Adaptive corruption
 
@@ -78,9 +77,11 @@ import ACLang.Target.Simulate.Basic
 import ACLang.Target.Cost.Basic
 import ACLang.Target.Cost.Queries
 import ACLang.Quantum.Hybrid
+import ACLang.Quantum.Fusion
 import ACLang.Adaptive.Transparent
 import ACLang.Adaptive.Corrupt.Basic
 import ACLang.Adaptive.Regroup.Basic
 import ACLang.Adaptive.Takeover.Basic
 import ACLang.Adaptive.Compose
 import ACLang.Commands
+import ACLang.Target.Fuse.Tactic

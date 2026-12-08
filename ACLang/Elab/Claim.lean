@@ -130,6 +130,7 @@ def genBlocking (N : Name) (params : Array Syntax) (t : Syntax) (items : Option 
   let mut outQs : Array Question := #[]
   let mut fields : Array Field := #[]
   let mut handlers : Array Handler := #[]
+  let mut helpers : Array Syntax := #[]
   for it in items.getD #[] do
     match it.getKind with
     | ``AcSpec.ifaceOne | ``AcSpec.ifaceMany =>
@@ -138,6 +139,7 @@ def genBlocking (N : Name) (params : Array Syntax) (t : Syntax) (items : Option 
       outQs := f.questions
     | ``AcSpec.stateDef | ``AcSpec.stateDraw => fields := fields ++ (← readItems #[it]).fields
     | ``AcSpec.handler => handlers := handlers.push { stx := it }
+    | ``AcSpec.helperDecl => helpers := helpers.push it
     | _ => throwErrorAt it "a blocking converter holds its outside, state and handlers"
   let M ← model
   let held := (← outQs.mapM fun q => return #[← payloadType q.payload, ← payloadType q.answer]).flatten
@@ -147,7 +149,7 @@ def genBlocking (N : Name) (params : Array Syntax) (t : Syntax) (items : Option 
     genFace N M binders { name := `out, questions := outQs }
     let full := (← getCurrNamespace) ++ N
     pure (.face full `out outQs (← refTo (full ++ `out) args) false)
-  genConv N inner outer fields handlers ref (params := params)
+  genConv N inner outer fields handlers ref (params := params) (helpers := helpers)
   let b : Blocking :=
     { decl := (← getCurrNamespace) ++ N, params := binderNames params, pattern := t, out := outQs }
   modifyEnv (blockingExt.addEntry · (c, b))
@@ -306,6 +308,10 @@ def itemsOf (its : Array Syntax) (prep : Syntax → Syntax := id) :
     i.isOfKind ``AcSpec.stateDef || i.isOfKind ``AcSpec.stateDraw)).fields
   return (fields, (its.filter (·.isOfKind ``AcSpec.handler)).map fun h => { stx := h.setArg 4 (prep h[4]!) })
 
+/-- A converter's declared helpers, from its items. -/
+def helpersOf (its : Array Syntax) (prep : Syntax → Syntax := id) : Array Syntax :=
+  (its.filter (·.isOfKind ``AcSpec.helperDecl)).map fun h => h.setArg 3 (prep h[3]!)
+
 /-- **The reduction an error `eps via ρ` names**, `N.ρ`, from its declaration `it`: from the game's
 faces to the claim's outside, `honest` beside `adv`, whose interface in the core is `out`. -/
 def genReduction (N : Name) (it : Syntax) (honest adv : View) (out : Term)
@@ -315,7 +321,8 @@ def genReduction (N : Name) (it : Syntax) (honest adv : View) (out : Term)
   let outer : View := .sum #[(`_honest, honest), (`_adv, adv)]
   let gView : View := .sum #[(`_honest, ← G.view .honest), (`_eve, ← G.view .eve)]
   let (fields, handlers) ← itemsOf it[5]!.getArgs prep
-  genConv (N ++ it[1]!.getId) gView outer fields handlers it (params := params)
+  let helpers := helpersOf it[5]!.getArgs prep
+  genConv (N ++ it[1]!.getId) gView outer fields handlers it (params := params) (helpers := helpers)
   `(AC.Converter.comp (AC.Converter.relay
       $(← relabelId (← `(($(← G.iface `H)) ⊕ᵢ ($(← G.iface `E)))) (← gView.core)))
     (AC.Converter.comp $(← refTo ((← getCurrNamespace) ++ N ++ it[1]!.getId) args)
@@ -357,9 +364,10 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
         corrupted here"
       let skip := it.isOfKind ``AcSpec.simSkip
       let (fields, handlers) ← itemsOf (if skip then #[] else it[5]!.getArgs)
+      let helpers := helpersOf (if skip then #[] else it[5]!.getArgs)
       let eve ← T.view .eve
       let (inside, wrap) ← simInside (← eve.core) eve (if skip then none else (optGroup it[3]!).map (·[1]!))
-      genConv (N ++ `sim) inside (← R.view .eve) fields handlers it (fill := skip)
+      genConv (N ++ `sim) inside (← R.view .eve) fields handlers it (fill := skip) (helpers := helpers)
       sim := some wrap
     | ``AcSpec.redDecl => pure ()
     | ``AcSpec.idealDecl => throwErrorAt it "`ideal` names the ideal world of an honest set; nobody \

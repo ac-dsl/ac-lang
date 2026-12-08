@@ -11,6 +11,7 @@ A reference to a resource (`resRef`) reads its declaration; a system's faces are
 builds.
 -/
 import ACLang.Elab.Emit
+import ACLang.Quantum.Hybrid
 
 namespace ACLang.Elab
 
@@ -73,6 +74,21 @@ partial def View.core (v : View) : CommandElabM Term := do
   match v with
   | .face _ _ _ i _ | .raw _ i => `(($i).iface)
   | .sum parts => nestR (← parts.mapM (·.2.core)) (fun a b => `($a ⊕ᵢ $b)) (← `(AC.Interface.empty))
+
+/-- The hybrid interface (`QIface M`) of a view: classical leaves lift via `QIface.ofCIface`,
+hybrid leaves stay as their `QIface`, and sums compose via `QIface.sum`. -/
+partial def View.qiface (M : Term) : View → CommandElabM Term
+  | .face _ _ _ i true => pure i
+  | .face _ _ _ i false | .raw _ i => `(ACLang.QIface.ofCIface (C := $M) $i)
+  | .sum parts => do
+    nestR (← parts.mapM (·.2.qiface M)) (fun a b => `(ACLang.QIface.sum $a $b))
+      (← `(ACLang.QIface.empty (C := $M)))
+
+/-- Does `(v.qiface M).iface` reduce definitionally to `v.core` (no sum-vs-`⊕ᵢ` relabelling needed)? -/
+partial def View.isSingleFace : View → Bool
+  | .face .. | .raw .. => true
+  | .sum #[(_, v)] => v.isSingleFace
+  | .sum _ => false
 
 /-- Is `xs` a subsequence of `ys`? -/
 def isSubseq : List Name → List Name → Bool

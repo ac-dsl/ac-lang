@@ -20,9 +20,12 @@ def isQuantumConv (inner outer : View) (fields : Array Field) (params : Array Sy
 
 /-- **Generate a converter** `N`, from its state and handlers. -/
 def genConv (N : Name) (inner outer : View) (fields : Array Field) (handlers : Array Handler)
-    (ref : Syntax) (params : Array Syntax := #[]) (fill : Bool := false) : CommandElabM Unit := do
-  if ← isQuantumConv inner outer fields params then genConvQ N inner outer fields handlers ref params fill
-  else genConvC N inner outer fields handlers ref params fill
+    (ref : Syntax) (params : Array Syntax := #[]) (fill : Bool := false)
+    (helpers : Array Syntax := #[]) : CommandElabM Unit := do
+  if ← isQuantumConv inner outer fields params then genConvQ N inner outer fields handlers ref params fill helpers
+  else
+    unless helpers.isEmpty do throwErrorAt helpers[0]! "`helper` is currently supported in hybrid converters"
+    genConvC N inner outer fields handlers ref params fill
 
 /-- **Elaborate `resource N (params) where …`**; with `facesOf := B`, on `B`'s faces. -/
 def elabResource (stx : Syntax) (facesOf : Option Name := none) : CommandElabM Unit := do

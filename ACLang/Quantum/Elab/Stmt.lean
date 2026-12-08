@@ -2,24 +2,21 @@
 # Bodies that hold quantum data
 
 A declaration that holds quantum data — a state field, or a question or an answer carrying an object
-of the model — compiles each body to a program of the core, written with the context combinators
-(`ACLang.Target.Context`). Two kinds of data are kept apart:
+of the model — compiles each body to a flat hybrid program (`ACLang.HProg`). Two kinds of data are
+kept apart:
 
-* **classical data is Lean.** The state's classical fields are looked at on entry (`readAll`) and
-  written back at `reply` (`writeAll`); a classical answer or measurement outcome is looked at as it
-  arrives (`caseAt`). `let`, `when`, `for` are Lean's own;
-* **quantum data is in the context.** The elaborator tracks which quantum values the program holds,
-  in order, and writes every rearrangement. A quantum value is used once: an operation consumes its
-  inputs, a reply what it answers with. Nothing is discarded unless the specification says `drop`, and
-  no classical expression reads quantum data.
+* **classical data is Lean.** The state's classical fields are packed in one structure/type `N.State`,
+  destructuring on entry and packing back at `reply`; a classical answer or measurement outcome is a
+  plain Lean variable. `let`, `when`, `for` are Lean's own;
+* **quantum data is tracked linearly.** The elaborator tracks which quantum values the program holds,
+  in order, as a single right-nested tensor product `qTensor`, and emits minimal monoidal
+  rearrangements (`α`, `β`, `λ`, `ρ`) when needed. A quantum value is used once: an operation
+  consumes its inputs, a reply what it answers with. Nothing is discarded unless the specification
+  says `drop`, and no classical expression reads quantum data.
 
 **Operations are Lean terms.** `x <- op a q` applies the morphism `op a` to the quantum values `q`
 among the arguments, in order. Its result is classical exactly when the morphism lands in a register:
 a measurement. One that takes no quantum value is a preparation.
-
-The state of such a declaration is `ctx (regs Ts ++ᶜ Q)`: its classical fields' registers, then its
-quantum fields. A question at a hybrid port is `ctx (regs Qs ++ᶜ QIn)` (no register when its classical
-part is `Unit`), at a classical one `reg Q`.
 -/
 import ACLang.Elab.Emit
 import ACLang.Quantum.Hybrid
@@ -80,6 +77,11 @@ def prodTy (ts : Array Term) : CommandElabM Term := do
 def prodVal (vs : Array Term) : CommandElabM Term := do
   nestR vs (fun a b => `(($a, $b))) (← `(()))
 
+/-- Right-nested tensor product `A₁ ⊗ … ⊗ Aₙ`, or `𝟙_ M`. -/
+def qTensor (M : Term) (qs : Array Term) : CommandElabM Term := do
+  nestR qs (fun a b => `(CategoryTheory.MonoidalCategoryStruct.tensorObj $a $b))
+    (← `(CategoryTheory.MonoidalCategoryStruct.tensorUnit $M))
+
 namespace Shape
 
 /-- The classical components. -/
@@ -90,21 +92,11 @@ def qus (s : Shape) : Array Term := s.parts.filterMap fun | .qu o => some o | _ 
 def clTy (s : Shape) : CommandElabM Term := prodTy s.cls
 /-- Whether the shape holds no quantum data. -/
 def isClassical (s : Shape) : Bool := s.qus.isEmpty
+/-- The optional quantum carrier (`none` if purely classical, `some (qTensor M qus)` otherwise). -/
+def qOpt (s : Shape) (M : Term) : CommandElabM Term := do
+  if s.qus.isEmpty then `(Option.none) else `(Option.some $(← qTensor M s.qus))
 
 end Shape
-
-/-- The registers of a shape's classical part at a hybrid port: one, or none when there is none. -/
-def Shape.regList (s : Shape) (M : Term) : CommandElabM Term := do
-  if s.cls.isEmpty then `(([] : List (ACLang.RegTy $M)))
-  else `([ACLang.RegTy.of (C := $M) $(← s.clTy)])
-
-/-- A classical value of a shape, as the values of its registers at a hybrid port. -/
-def Shape.toVals (s : Shape) (t : Term) : CommandElabM Term := do
-  if s.cls.isEmpty then `(PUnit.unit) else `((($t : $(← s.clTy)), PUnit.unit))
-
-/-- The values of a shape's registers at a hybrid port, as a classical value of the shape. -/
-def Shape.ofVals (s : Shape) (v : Term) : CommandElabM Term := do
-  if s.cls.isEmpty then `(()) else `(($v).1)
 
 /-- The components of `A × B × C`, as written: a product is split before anything is elaborated, for
 an object of the model may coerce to a type. -/
@@ -149,6 +141,72 @@ def Shape.split (sh : Shape) (v? : Option Syntax) (ref : Syntax) :
     | .qu _ => qus := qus.push e
   return (← prodVal cls, qus)
 
+/-! ## Monoidal wire rearrangements on `qTensor` -/
+
+/-- Compose two optional morphisms (`none` = identity). -/
+def compOpt (f? g? : Option Term) : CommandElabM (Option Term) :=
+  match f?, g? with
+  | none, x | x, none => pure x
+  | some f, some g => some <$> `(CategoryTheory.CategoryStruct.comp $f $g)
+
+/-- Wrap an `HProg` with an optional channel morphism (`none` = no `.map` node). -/
+def wrapMap (f? : Option Term) (k : Term) : CommandElabM Term :=
+  match f? with
+  | none => pure k
+  | some f => `(ACLang.HProg.map $f $k)
+
+/-- Unpack `qTensor M A ⊗ qTensor M B ⟶ qTensor M (A ++ B)` (`none` when already definitionally equal). -/
+partial def unpackPair (M : Term) (A B : Array Term) : CommandElabM (Option Term) := do
+  if A.isEmpty then
+    return some (← `(CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.leftUnitor $(← qTensor M B))))
+  if B.isEmpty then
+    return some (← `(CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.rightUnitor $(← qTensor M A))))
+  if A.size == 1 then return none
+  let a := A[0]!
+  let rest := A[1:].toArray
+  let assoc ← `(CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.associator
+    $a $(← qTensor M rest) $(← qTensor M B)))
+  let inner? ← unpackPair M rest B
+  let innerW? ← inner?.mapM fun f => `(CategoryTheory.MonoidalCategoryStruct.whiskerLeft $a $f)
+  compOpt (some assoc) innerW?
+
+/-- Pack `qTensor M (A ++ B) ⟶ qTensor M A ⊗ qTensor M B` (`none` when already definitionally equal). -/
+partial def packPair (M : Term) (A B : Array Term) : CommandElabM (Option Term) := do
+  if A.isEmpty then
+    return some (← `(CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.leftUnitor $(← qTensor M B))))
+  if B.isEmpty then
+    return some (← `(CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.rightUnitor $(← qTensor M A))))
+  if A.size == 1 then return none
+  let a := A[0]!
+  let rest := A[1:].toArray
+  let inner? ← packPair M rest B
+  let innerW? ← inner?.mapM fun f => `(CategoryTheory.MonoidalCategoryStruct.whiskerLeft $a $f)
+  let assoc ← `(CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.associator
+    $a $(← qTensor M rest) $(← qTensor M B)))
+  compOpt innerW? (some assoc)
+
+/-- Bring the `i`-th object of `Γ` to the front:
+`qTensor M Γ ⟶ qTensor M (#[Γ[i]] ++ Γ[:i] ++ Γ[i+1:])`. -/
+partial def pullFront (M : Term) (Γ : Array Term) (i : Nat) : CommandElabM (Option Term) := do
+  if i == 0 then return none
+  let a := Γ[0]!
+  let rest := Γ[1:].toArray
+  let x := Γ[i]!
+  let tail := rest[:i - 1].toArray ++ rest[i:].toArray
+  let step1? ← (← pullFront M rest (i - 1)).mapM fun f =>
+    `(CategoryTheory.MonoidalCategoryStruct.whiskerLeft $a $f)
+  let step2 ← if tail.isEmpty then
+      `(CategoryTheory.Iso.hom (CategoryTheory.BraidedCategory.braiding $a $x))
+    else do
+      let t ← qTensor M tail
+      `(CategoryTheory.CategoryStruct.comp
+          (CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.associator $a $x $t))
+          (CategoryTheory.CategoryStruct.comp
+            (CategoryTheory.MonoidalCategoryStruct.whiskerRight
+              (CategoryTheory.Iso.hom (CategoryTheory.BraidedCategory.braiding $a $x)) $t)
+            (CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.associator $x $a $t))))
+  compOpt step1? (some step2)
+
 /-! ## Where a body is generated -/
 
 /-- A quantum value held: its name, and its object. -/
@@ -159,16 +217,24 @@ structure QVar where
   obj : Term
 deriving Inhabited
 
-/-- A question asked inside: its port, whether it is hybrid, and its shapes. -/
+/-- A question asked inside: its port and its shapes. -/
 structure Ask where
   /-- The port asked. -/
   port : Term
-  /-- Whether its face carries quantum data. -/
-  hybrid : Bool
   /-- The shape of the question's payload. -/
   payload : Shape
   /-- The shape of its answer. -/
   answer : Shape
+
+/-- How a declaration's classical state `N.State` is represented. -/
+inductive StateFmt where
+  /-- Zero classical fields: `Unit`. -/
+  | unit
+  /-- Named `structure N.State` (when every field pattern is a single identifier). -/
+  | struct (ty : Term)
+  /-- Right-nested tuple (fallback when a field pattern is a tuple). -/
+  | tuple (ty : Term)
+deriving Inhabited
 
 /-- Where a body is generated. -/
 structure QEnv where
@@ -180,24 +246,18 @@ structure QEnv where
   Γ : Array QVar
   /-- The quantum fields, as declared. -/
   qFields : Array QVar
-  /-- The classical fields, as declared: Lean locals, read on entry. (A resource's handler: the fields it owns,
-  given back at `reply`.) -/
+  /-- The classical fields, as declared: Lean locals, destructured from `N.State` on entry. -/
   clFields : Array Field
-  /-- A resource's handler: the classical fields it only reads, Lean locals too. -/
-  roFields : Array Field := #[]
+  /-- How `N.State` is packed/unpacked. -/
+  stateFmt : StateFmt := .unit
   /-- What the dominating guards established (**S9**). -/
   facts : Facts := []
-  /-- The answer being produced, and whether its port is hybrid. -/
-  answer : Shape
-  /-- Whether the answer's port is hybrid. -/
-  hybridOut : Bool
-  /-- The classical fields' register types and the quantum fields' objects, as the declaration names them
-  (`N.Fields`, `N.QFields`), once emitted: generated types then mention one term for each. -/
-  fields? : Option (Term × Term) := none
-  /-- In a converter: the inside, and its questions by name. -/
-  inner? : Option Term := none
+  /-- The answer being produced. -/
+  answer : Shape := {}
   /-- Reads a question asked inside, when the syntax is one. -/
   ask? : Option (Syntax → CommandElabM (Option Ask)) := none
+  /-- Declared helper definitions (`name ↦ N.name : State → HProg I QState QState State`). -/
+  helpers : Array (Name × Term) := #[]
 
 namespace QEnv
 
@@ -211,37 +271,37 @@ def has (e : QEnv) (n : Name) : Bool := e.Γ.any (·.name == n)
 def isQField (e : QEnv) (n : Name) : Bool := e.qFields.any (·.name == n)
 /-- Whether `n` is a classical field. -/
 def isClField (e : QEnv) (n : Name) : Bool :=
-  (e.clFields ++ e.roFields).any fun f => (patVars f.pat).any (·.getId == n)
+  e.clFields.any fun f => (patVars f.pat).any (·.getId == n)
 /-- The facts that still hold once the names `p` binds are bound anew. -/
 def rebind (e : QEnv) (p : Syntax) : Facts := (patVars p).foldl (fun f v => f.forget v.getId) e.facts
 /-- The quantum value at `i`, renamed `n`. -/
 def rename (e : QEnv) (i : Nat) (n : Name) : QEnv := { e with Γ := e.Γ.set! i { e.Γ[i]! with name := n } }
 
+/-- The pattern destructuring `st : N.State` into the classical fields' local names. -/
+def statePat (e : QEnv) : CommandElabM Term := do
+  match e.stateFmt with
+  | .unit => `(_)
+  | .struct _ =>
+    let pats := e.clFields.map (·.pat)
+    `(⟨$pats,*⟩)
+  | .tuple _ => prodVal (e.clFields.map (·.pat))
+
+/-- The expression packing the classical fields' local values back into `N.State`. -/
+def packState (e : QEnv) : CommandElabM Term := do
+  match e.stateFmt with
+  | .unit => `(())
+  | .struct ty =>
+    let pats := e.clFields.map (·.pat)
+    `((⟨$pats,*⟩ : $ty))
+  | .tuple ty => `(($(← prodVal (e.clFields.map (·.pat))) : $ty))
+
+/-- The state type `N.State`. -/
+def stateTy (e : QEnv) : CommandElabM Term :=
+  match e.stateFmt with
+  | .unit => `(Unit)
+  | .struct ty | .tuple ty => pure ty
+
 end QEnv
-
-/-- A list of objects. -/
-def listOf (T : Term) (ts : Array Term) : CommandElabM Term :=
-  if ts.isEmpty then `(([] : List $T)) else `([$ts,*])
-
-/-- The classical fields' register types. -/
-def regTysOf (M : Term) (fs : Array Field) : CommandElabM Term := do
-  listOf (← `(ACLang.RegTy $M)) (← fs.mapM fun f => `(ACLang.RegTy.of (C := $M) $(f.type)))
-
-/-- The classical fields' register types: the declaration's `N.Fields`, once emitted. -/
-def QEnv.Ts (env : QEnv) : CommandElabM Term := do
-  match env.fields? with
-  | some (t, _) => pure t
-  | none => regTysOf env.M env.clFields
-
-/-- The quantum fields' objects: the declaration's `N.QFields`, once emitted. -/
-def QEnv.qf (env : QEnv) : CommandElabM Term := do
-  match env.fields? with
-  | some (_, q) => pure q
-  | none => listOf env.M (env.qFields.map (·.obj))
-
-/-- The registers of the classical fields, then the quantum fields: the state's objects. -/
-def stateList (env : QEnv) : CommandElabM Term := do
-  `(ACLang.regs $(← env.Ts) ++ᶜ $(← env.qf))
 
 /-- Every identifier in a piece of syntax. -/
 partial def idents (s : Syntax) : Array Name :=
@@ -254,19 +314,11 @@ def checkClassical (env : QEnv) (e : Syntax) : CommandElabM Unit := do
       throwErrorAt e "`{n}` is quantum data, and a classical expression would copy it: measure it, \
         or pass it to an operation"
 
-/-- The rearrangements bringing quantum values to the front, as `(left, value, right)` triples. -/
-abbrev Fronts := Array (Term × Term × Term)
-
-/-- The code `k` after the rearrangements `ms`, each a `front`. -/
-def frontAll (ms : Fronts) (k : Term) : CommandElabM Term :=
-  ms.foldrM (fun (g₁, a, g₂) acc => `(ACLang.QCode.front $g₁ $a $g₂ $acc)) k
-
-/-- Rearrange the context into the order `target`: each, from the last, brought to the front. Values never
-moved keep their order behind the moved ones, so the longest end of `target` the context holds in order
-(not necessarily side by side) stays, and only the rest moves: the fewest `front`s. -/
-def arrangeTo (M : Term) (Γ : Array QVar) (target : Array Name) : CommandElabM (Fronts × Array QVar) := do
+/-- Rearrange `Γ` into the order `target`: each moved value pulled to the front with `pullFront`. -/
+def arrangeTo (M : Term) (Γ : Array QVar) (target : Array Name) :
+    CommandElabM (Option Term × Array QVar) := do
   let mut Γ := Γ
-  let mut ms : Fronts := #[]
+  let mut mor? : Option Term := none
   let mut keep := 0
   let mut j := Γ.size
   while keep < target.size do
@@ -277,10 +329,10 @@ def arrangeTo (M : Term) (Γ : Array QVar) (target : Array Name) : CommandElabM 
   for n in (target[:target.size - keep].toArray).reverse do
     let some i := Γ.findIdx? (·.name == n) | throwError "internal: `{n}` is not held"
     if i != 0 then
-      let (Γ₁, A, Γ₂) := (Γ[:i].toArray, Γ[i]!, Γ[i+1:].toArray)
-      ms := ms.push (← listOf M (Γ₁.map (·.obj)), A.obj, ← listOf M (Γ₂.map (·.obj)))
-      Γ := #[A] ++ Γ₁ ++ Γ₂
-  return (ms, Γ)
+      let f? ← pullFront M (Γ.map (·.obj)) i
+      mor? ← compOpt mor? f?
+      Γ := #[Γ[i]!] ++ Γ[:i].toArray ++ Γ[i + 1:].toArray
+  return (mor?, Γ)
 
 /-- The quantum values a list of names names, each held, none twice. -/
 def quantumNames (env : QEnv) (qs : Array Syntax) : CommandElabM (Array Name) := do
@@ -305,10 +357,8 @@ def bindNames (env : QEnv) (qs : Array Syntax) : CommandElabM (Array Name) :=
 
 /-! ## Bodies -/
 
-/-- `reply` with the classical value `u` and the quantum values `qs`: the quantum values the answer
-carries first, then the quantum fields (rearranged, one `front` each), and done with the answer's
-classical part and the classical fields' values. What the code does with them (write the registers,
-prepare the answer) is `wrapQ`'s, once. -/
+/-- `reply` with the classical value `u` and the quantum values `qs`: rearrange to `qs ++ qFields`,
+pack into `J.qOutObj j ⊗ Q`, and `HProg.pure (u, st)`. -/
 def genReplyCore (env : QEnv) (ref : Syntax) (u : Term) (qs : Array Name) : CommandElabM Term := do
   let target := qs ++ env.qFields.map (·.name)
   for v in env.Γ do
@@ -319,14 +369,15 @@ def genReplyCore (env : QEnv) (ref : Syntax) (u : Term) (qs : Array Name) : Comm
     unless env.has f.name do
       throwErrorAt ref "the quantum field `{f.name}` has been used, and is given no new value before \
         this `reply`"
-  let (perm, _) ← arrangeTo env.M env.Γ target
+  let (perm?, _) ← arrangeTo env.M env.Γ target
+  let pack? ← packPair env.M env.answer.qus (env.qFields.map (·.obj))
+  let mor? ← compOpt perm? pack?
   let U ← env.answer.clTy
-  let uv ← if env.hybridOut then env.answer.toVals u else `(($u : $U))
-  frontAll perm (← `(ACLang.QCode.done ($uv, $(← tupleOf (env.clFields.map (·.pat))))))
+  wrapMap mor? (← `(ACLang.HProg.pure (($u : $U), $(← env.packState))))
 
 mutual
 
-/-- **A body, as quantum code.** `k?` is what follows a body that does not reply. -/
+/-- **A body, as a flat hybrid program (`HProg`).** `k?` is what follows a body that does not reply. -/
 partial def genQ (env : QEnv) (ss : List Syntax) (k? : Option (QEnv → CommandElabM Term)) :
     CommandElabM Term := do
   match ss with
@@ -368,22 +419,53 @@ partial def genQ (env : QEnv) (ss : List Syntax) (k? : Option (QEnv → CommandE
         throwErrorAt d "here a draw is uniform, `uniform T`: a declaration holding quantum data runs \
           other distributions as operations"
       checkClassical env s[0]!
-      `(ACLang.QCode.sample $(⟨d[1]!⟩) fun $(⟨s[0]!⟩):term =>
+      `(ACLang.HProg.draw $(⟨d[1]!⟩) inferInstance inferInstance inferInstance fun $(⟨s[0]!⟩):term =>
           $(← genQ { env with facts := env.rebind s[0]! } rest k?))
     | ``AcSpec.sBind =>
       if (optGroup s[3]!).isSome then throwErrorAt s "`using` runs classical code"
       if let some (a, arg) ← askOf env s[2]! then return ← genCall env s a arg (some s[0]!) rest k?
       genOp env s[0]! s[2]! rest k?
     | ``AcSpec.sCall =>
+      if (optArg s[1]!).isNone then
+        if let some (_, hTerm) := env.helpers.find? (·.1 == s[0]!.getId) then
+          for f in env.qFields do
+            unless env.has f.name do
+              throwErrorAt s "helper `{s[0]!.getId}` requires quantum field `{f.name}` to be held"
+          let extra := env.Γ.filter fun v => !env.isQField v.name
+          let (perm?, _) ← arrangeTo env.M env.Γ (extra.map (·.name) ++ env.qFields.map (·.name))
+          let st ← env.packState
+          let stPat ← env.statePat
+          let Γafter := extra ++ env.qFields
+          let more ← genQ { env with Γ := Γafter, facts := [] } rest k?
+          if extra.isEmpty then
+            return ← wrapMap perm? (← `(ACLang.HProg.bind ($hTerm $st) fun $stPat:term => $more))
+          else
+            let extraO := extra.map (·.obj)
+            let qfO := env.qFields.map (·.obj)
+            let E ← qTensor env.M extraO
+            let p? ← packPair env.M extraO qfO
+            let u? ← unpackPair env.M extraO qfO
+            let pre? ← compOpt perm? p?
+            let body ← wrapMap u? more
+            return ← wrapMap pre? (← `(ACLang.HProg.bind (ACLang.HProg.whiskerL $E ($hTerm $st)) fun $stPat:term => $body))
       let some ask := env.ask? | throwErrorAt s "a resource asks nothing: questions are asked by converters"
       let some a ← ask s[0]! | throwErrorAt s[0]! "no question `{s[0]!.getId}` inside"
       genCall env s a (optArg s[1]!) none rest k?
     | ``AcSpec.sDrop =>
       let n := s[1]!.getId
       let some i := env.Γ.findIdx? (·.name == n) | throwErrorAt s[1]! "`{n}` is not quantum data held here"
-      let (Γ₁, Γ₂) := (env.Γ[:i].toArray, env.Γ[i+1:].toArray)
-      `(ACLang.QCode.drop $(← listOf env.M (Γ₁.map (·.obj))) $(← listOf env.M (Γ₂.map (·.obj)))
-          $(env.Γ[i]!.obj) $(← genQ { env with Γ := Γ₁ ++ Γ₂ } rest k?))
+      let f? ← pullFront env.M env.objs i
+      let restV := env.Γ[:i].toArray ++ env.Γ[i + 1:].toArray
+      let aObj := env.Γ[i]!.obj
+      let disc ← if restV.isEmpty then
+          `(AC.Affine.discard $aObj)
+        else do
+          let R ← qTensor env.M (restV.map (·.obj))
+          `(CategoryTheory.CategoryStruct.comp
+              (CategoryTheory.MonoidalCategoryStruct.whiskerRight (AC.Affine.discard $aObj) $R)
+              (CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.leftUnitor $R)))
+      let mor? ← compOpt f? (some disc)
+      wrapMap mor? (← genQ { env with Γ := restV } rest k?)
     | ``AcSpec.sWhen => genWhenQ env s rest k?
     | ``AcSpec.sFor => genForQ env s rest k?
     | _ => throwErrorAt s "unsupported statement"
@@ -399,7 +481,6 @@ partial def askOf (env : QEnv) (e : Syntax) : CommandElabM (Option (Ask × Optio
 /-- Ask the question `a` inside: `x <- c.Q arg`, or `c.Q arg`. -/
 partial def genCall (env : QEnv) (ref : Syntax) (a : Ask) (arg? : Option Syntax) (lhs? : Option Syntax)
     (rest : List Syntax) (k? : Option (QEnv → CommandElabM Term)) : CommandElabM Term := do
-  let some _ := env.inner? | throwErrorAt ref "internal: a question outside a converter"
   let (q, qs) ← a.payload.split arg? ref
   checkClassical env q
   let q := env.facts.rw q
@@ -411,24 +492,30 @@ partial def genCall (env : QEnv) (ref : Syntax) (a : Ask) (arg? : Option Syntax)
         throwErrorAt ref "the answer carries quantum data: bind it, `x <- …`, and use it or `drop` it"
       pure (← `(_), #[])
   let facts := (lhs?.map env.rebind).getD env.facts
-  let (Q, U) := (← a.payload.clTy, ← a.answer.clTy)
-  let refl ← `(CategoryTheory.Iso.refl _)
-  if !a.hybrid then
-    -- a classical port: the question prepared, the answer looked at
-    let body ← genQ { env with facts } rest k?
-    return ← `(ACLang.QCode.askC $(a.port) $Q $U ($q : $Q) $refl $refl fun $lhsCl:term => $body)
-  -- a hybrid port: the question's quantum parts brought to the front, packed beside its register
-  let (perm, Γ') ← arrangeTo env.M env.Γ (qNames ++ env.names.filter (!qNames.contains ·))
-  let qin ← listOf env.M ((Γ'[:qNames.size].toArray).map (·.obj))
+  let Q ← a.payload.clTy
+  -- Arrange the call's quantum inputs to the front, then pack as `qTensor rest ⊗ I.qInObj port`.
+  let (perm?, Γ') ← arrangeTo env.M env.Γ (qNames ++ env.names.filter (!qNames.contains ·))
+  let qInObjs := (Γ'[:qNames.size].toArray).map (·.obj)
   let restV := Γ'[qNames.size:].toArray
-  let restL ← listOf env.M (restV.map (·.obj))
-  let qout ← listOf env.M a.answer.qus
+  let restObjs := restV.map (·.obj)
+  let restT ← qTensor env.M restObjs
+  let pre1? ← if qInObjs.isEmpty then
+      some <$> `(CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.rightUnitor $restT))
+    else do
+      let p? ← packPair env.M qInObjs restObjs
+      let b ← `(CategoryTheory.Iso.hom (CategoryTheory.BraidedCategory.braiding $(← qTensor env.M qInObjs) $restT))
+      compOpt p? (some b)
+  let pre := (← compOpt perm? pre1?).getD (← `(CategoryTheory.CategoryStruct.id _))
+  -- Unpack `qTensor rest ⊗ I.qOutObj port` into `qTensor (ans.qus ++ rest)`.
+  let post? ← if a.answer.qus.isEmpty then
+      some <$> `(CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.rightUnitor $restT))
+    else do
+      let b ← `(CategoryTheory.Iso.hom (CategoryTheory.BraidedCategory.braiding $restT $(← qTensor env.M a.answer.qus)))
+      let u? ← unpackPair env.M a.answer.qus restObjs
+      compOpt (some b) u?
   let Γ'' := (lhsQs.zip a.answer.qus).map (fun (n, o) => ({ name := n, obj := o } : QVar)) ++ restV
-  let body ← genQ { env with Γ := Γ'', facts } rest k?
-  let w ← fresh
-  frontAll perm (← `(ACLang.QCode.askQ $qin $restL $qout $(a.port) $(← a.payload.regList env.M)
-    $(← a.answer.regList env.M) $(← a.payload.toVals q) $refl $refl
-    fun $w:ident => let $lhsCl:term := $(← a.answer.ofVals w); $body))
+  let body ← wrapMap post? (← genQ { env with Γ := Γ'', facts } rest k?)
+  `(ACLang.HProg.ask $(a.port) ($q : $Q) $pre fun $lhsCl:term => $body)
 
 /-- `x <- op a q`: apply an operation, a measurement if it lands in a register. -/
 partial def genOp (env : QEnv) (lhs e : Syntax) (rest : List Syntax)
@@ -440,60 +527,71 @@ partial def genOp (env : QEnv) (lhs e : Syntax) (rest : List Syntax)
   let clArgs := clArgs.map fun c => (env.facts.rw ⟨c⟩).raw
   let qNames ← quantumNames env qArgs
   let opTerm : Term := if clArgs.isEmpty then ⟨head⟩ else ⟨mkNode ``app #[head, mkNullNode clArgs]⟩
-  -- whether the result is a register depends on the operation's type only: classical arguments that are
-  -- variables of the body are not in scope here, so look at the function alone then
   let classical ← try landsInRegister env.params opTerm catch _ => landsInRegister env.params head
   let op ← fresh
-  -- what follows the operation, given the quantum values left around its result at `pos`
-  let after (Γr : Array QVar) (pos : Nat) (place : Term → CommandElabM Term) : CommandElabM Term := do
-    let (Γ₁, Γ₂) := (Γr[:pos].toArray, Γr[pos:].toArray)
-    if classical then do
-      checkClassical env lhs
-      let body ← genQ { env with Γ := Γr, facts := env.rebind lhs } rest k?
-      place (← `(ACLang.QCode.look $(← listOf env.M (Γ₁.map (·.obj))) $(← listOf env.M (Γ₂.map (·.obj)))
-        _ fun $(⟨lhs⟩):term => $body))
-    else do
-      let #[n] ← bindNames env #[lhs] | throwError "internal"
-      let Γn := Γ₁.push { name := n, obj := ← `(ACLang.cod $op) } ++ Γ₂
-      place (← genQ { env with Γ := Γn } rest k?)
+  let M := env.M
+  let unit ← `(CategoryTheory.MonoidalCategoryStruct.tensorUnit $M)
+  let finish (pre? : Option Term) (restV : Array QVar) : CommandElabM Term := do
+    if restV.isEmpty then
+      if classical then
+        checkClassical env lhs
+        let body ← genQ { env with Γ := #[], facts := env.rebind lhs } rest k?
+        let mStep ← `(CategoryTheory.CategoryStruct.comp $op
+          (CategoryTheory.CategoryStruct.comp
+            (CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.leftUnitor _))
+            (CategoryTheory.MonoidalCategoryStruct.whiskerLeft $unit
+              (CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.rightUnitor _)))))
+        let f := (← compOpt pre? (some mStep)).getD mStep
+        `(ACLang.HProg.meas _ inferInstance $f fun $(⟨lhs⟩):term =>
+            ACLang.HProg.map (CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.leftUnitor $unit)) $body)
+      else
+        let #[n] ← bindNames env #[lhs] | throwError "internal"
+        let Γn := #[{ name := n, obj := ← `(ACLang.cod $op) }]
+        let f? ← compOpt pre? (some op)
+        wrapMap f? (← genQ { env with Γ := Γn } rest k?)
+    else
+      let R ← qTensor M (restV.map (·.obj))
+      if classical then
+        checkClassical env lhs
+        let body ← genQ { env with Γ := restV, facts := env.rebind lhs } rest k?
+        let mStep ← `(CategoryTheory.CategoryStruct.comp
+          (CategoryTheory.MonoidalCategoryStruct.whiskerRight $op $R)
+          (CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.leftUnitor _)))
+        let f := (← compOpt pre? (some mStep)).getD mStep
+        `(ACLang.HProg.meas _ inferInstance $f fun $(⟨lhs⟩):term =>
+            ACLang.HProg.map (CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.leftUnitor $R)) $body)
+      else
+        let #[n] ← bindNames env #[lhs] | throwError "internal"
+        let Γn := #[{ name := n, obj := ← `(ACLang.cod $op) }] ++ restV
+        let step ← `(CategoryTheory.MonoidalCategoryStruct.whiskerRight $op $R)
+        let f? ← compOpt pre? (some step)
+        wrapMap f? (← genQ { env with Γ := Γn } rest k?)
   let code ← do
     if qNames.isEmpty then
-      let Γl ← listOf env.M env.objs
-      after env.Γ env.Γ.size fun k => `(ACLang.QCode.prep $Γl [] $op $k)
-    else if h : qNames.size = 1 then
-      let some i := env.Γ.findIdx? (·.name == qNames[0]) | throwError "internal"
-      let (Γ₁, Γ₂) := (env.Γ[:i].toArray, env.Γ[i+1:].toArray)
-      let (L₁, L₂) := (← listOf env.M (Γ₁.map (·.obj)), ← listOf env.M (Γ₂.map (·.obj)))
-      after (Γ₁ ++ Γ₂) i fun k => `(ACLang.QCode.op $L₁ $L₂ $op $k)
+      if env.Γ.isEmpty then
+        finish none #[]
+      else
+        let R ← qTensor M env.objs
+        let pre ← `(CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.leftUnitor $R))
+        finish (some pre) env.Γ
     else
-      let (perm, Γ') ← arrangeTo env.M env.Γ (qNames ++ env.names.filter (!qNames.contains ·))
-      let restO ← listOf env.M ((Γ'[qNames.size:].toArray).map (·.obj))
-      let mut objs := (Γ'[:qNames.size].toArray).map (·.obj)
-      -- paired from the right: `A₁ ⊗ (A₂ ⊗ … ⊗ Aₖ)`
-      let mut pairs : Array (Term × Term × Term) := #[]
-      while objs.size > 1 do
-        let n := objs.size
-        let (pre, a, b) := (objs[:n-2].toArray, objs[n-2]!, objs[n-1]!)
-        pairs := pairs.push (← listOf env.M pre, a, b)
-        objs := pre.push (← `(CategoryTheory.MonoidalCategoryStruct.tensorObj $a $b))
-      after (Γ'[qNames.size:].toArray) 0 fun k => do
-        let opc ← `(ACLang.QCode.op [] $restO $op $k)
-        let paired ← pairs.foldrM (fun (pre, a, b) acc => `(ACLang.QCode.pair $pre $restO $a $b $acc)) opc
-        frontAll perm paired
+      let (perm?, Γ') ← arrangeTo M env.Γ (qNames ++ env.names.filter (!qNames.contains ·))
+      let qInObjs := (Γ'[:qNames.size].toArray).map (·.obj)
+      let restV := Γ'[qNames.size:].toArray
+      if restV.isEmpty then
+        finish perm? #[]
+      else
+        let p? ← packPair M qInObjs (restV.map (·.obj))
+        finish (← compOpt perm? p?) restV
   `(let $op := $opTerm; $code)
 
-/-- The rest of a body as a Lean function of the classical fields: a join point. -/
-partial def joinPoint (env : QEnv) : CommandElabM (Array Term × Array Term) := do
-  if env.clFields.isEmpty then return (#[← `((_ : Unit))], #[← `(())])
-  return (← env.clFields.mapM fun f => `(($(f.pat) : $(f.type))), env.clFields.map (·.pat))
-
-/-- The rest after a body that does not reply: the quantum data it holds rearranged as `env` held
-it, then `k` of the classical fields. -/
+/-- The rest after a body that does not reply: rearrange held quantum data back to `env.Γ`, then `k`. -/
 partial def rejoin (env : QEnv) (ref : Syntax) (what : String) (k : QEnv → CommandElabM Term) :
     QEnv → CommandElabM Term := fun envB => do
   unless envB.names.size == env.names.size && env.names.all envB.names.contains do
     throwErrorAt ref "{what} holds the same quantum data after as before"
-  frontAll (← arrangeTo env.M envB.Γ env.names).1 (← k envB)
+  let (perm?, _) ← arrangeTo env.M envB.Γ env.names
+  wrapMap perm? (← k envB)
 
 /-- `when c : …`. -/
 partial def genWhenQ (env : QEnv) (s : Syntax) (rest : List Syntax)
@@ -518,140 +616,81 @@ partial def genWhenQ (env : QEnv) (s : Syntax) (rest : List Syntax)
         | $h:ident :: $t:ident => $more)
     let more ← genQ env rest k?
     return ← `(if $(env.facts.rw ct) then $alt else $more)
-  -- a body that does not reply: then the rest, through a join point
+  -- a body that does not reply: then the rest, through a join point taking `N.State`
   let kn ← fresh
-  let (bs, args) ← joinPoint env
+  let stPat ← env.statePat
+  let stTy ← env.stateTy
   let bodyT ← genQ env body.toList (rejoin env s "a `when` that does not reply" fun envB => do
-    `($kn $((← joinPoint envB).2)*))
+    `($kn $(← envB.packState)))
   let more ← genQ { env with facts := [] } rest k?
-  `(let $kn:ident := fun $bs* => $more
-    if $(env.facts.rw ct) then $bodyT else $kn $args*)
+  let st ← env.packState
+  `(let $kn:ident : $stTy → _ := fun $stPat:term => $more
+    if $(env.facts.rw ct) then $bodyT else $kn $st)
 
-/-- `for x in xs : …`: a classical loop, threading the classical fields. -/
+/-- `for x in xs : …`: a classical loop via `HProg.forEach`, threading `N.State`. -/
 partial def genForQ (env : QEnv) (s : Syntax) (rest : List Syntax)
     (k? : Option (QEnv → CommandElabM Term)) : CommandElabM Term := do
   checkClassical env s[3]!
   let body := bodyStmts s[5]!
   if endsInReply body then throwErrorAt s "a loop body cannot reply"
-  let σ ← prodTy (env.clFields.map (·.type))
-  let st ← prodVal (env.clFields.map (·.pat))
-  let kn ← fresh
+  let stPat ← env.statePat
   let bodyT ← genQ env body.toList (rejoin env s "each round of a loop" fun envB => do
-    `($kn $(← prodVal (envB.clFields.map (·.pat)))))
+    `(ACLang.HProg.pure $(← envB.packState)))
   let more ← genQ { env with facts := [] } rest k?
-  `(ACLang.QCode.forEach $(env.facts.rw ⟨s[3]!⟩) ($st : $σ)
-      (fun $(⟨s[1]!⟩):ident ($st : $σ) $kn:ident => $bodyT) (fun ($st : $σ) => $more))
+  let st ← env.packState
+  `((ACLang.HProg.forEach $(env.facts.rw ⟨s[3]!⟩) $st
+      (fun $(⟨s[1]!⟩):ident $stPat:term => $bodyT)).bind fun $stPat:term => $more)
 
 end
 
 /-! ## Around a body -/
 
-/-- **A body as a handler**: the function from the question's classical part and the classical fields'
-values to quantum code, and its type. Emitted as a definition of its own (`N.handle_…`), so that a
-proof states facts about handlers, not about a step's `match`. -/
-def handlerQ (env : QEnv) (payload : Shape) (P : Term) (body : Term → CommandElabM Term) :
+/-- **A body as a flat `HProg` handler**:
+`q : Q → st : S → HProg I (qInObj ⊗ Q) (qOutObj ⊗ Q) (A × S)`. -/
+def handlerQ (env : QEnv) (payload : Shape) (I QObj : Term) (body : Term → CommandElabM Term) :
     CommandElabM (Term × Term) := do
   let M := env.M
-  let qin ← listOf M payload.qus
-  let qf ← env.qf
-  let Ts ← env.Ts
-  let qa ← listOf M env.answer.qus
-  -- at a hybrid port the classical parts are register values (none for `Unit`)
-  let (Q, U) ← if env.hybridOut then
-      pure (← `(ACLang.Vals $(← payload.regList M)), ← `(ACLang.Vals $(← env.answer.regList M)))
-    else pure (← payload.clTy, ← env.answer.clTy)
+  let qInO ← qTensor M payload.qus
+  let qOutO ← qTensor M env.answer.qus
+  let QCl ← payload.clTy
+  let ACl ← env.answer.clTy
+  let stTy ← env.stateTy
+  let stPat ← env.statePat
   let v ← fresh
-  let tup ← tupleOf (env.clFields.map (·.pat))
-  let ty ← `($Q → ACLang.Vals $Ts → ACLang.QCode $P ($qin ++ᶜ $qf) ($qa ++ᶜ $qf) ($U × ACLang.Vals $Ts))
-  let fn ← `(fun $v:ident $tup:term => $(← body (← if env.hybridOut then payload.ofVals v else pure v)))
+  let entry? ← unpackPair M payload.qus (env.qFields.map (·.obj))
+  let ty ← `($QCl → $stTy → ACLang.HProg $I
+    (CategoryTheory.MonoidalCategoryStruct.tensorObj $qInO $QObj)
+    (CategoryTheory.MonoidalCategoryStruct.tensorObj $qOutO $QObj)
+    ($ACl × $stTy))
+  let fn ← `(fun ($v:ident : $QCl) ($stPat:term : $stTy) => $(← wrapMap entry? (← body v)))
   return (ty, fn)
 
-/-- The names a body assigns to. -/
-partial def assignedNames (s : Syntax) : Array Name :=
-  if s.isOfKind ``AcSpec.sAssign then #[s[0]!.getId]
-  else s.getArgs.foldl (fun acc a => acc ++ assignedNames a) #[]
-
-/-- **A resource's handler's footprint**, from its rules: a classical field assigned is owned, one named otherwise is
-read, the others untouched; a quantum field named is held. The masks, and the fields read, owned and held. -/
-def footprint (cl : Array Field) (qFields : Array QVar) (syns : Array Syntax) :
-    CommandElabM (Term × Term × Array Field × Array Field × Array QVar) := do
-  let named := syns.flatMap idents
-  let asg := syns.flatMap assignedNames
-  let mut uses : Array Term := #[]
-  let mut ro : Array Field := #[]
-  let mut own : Array Field := #[]
-  for f in cl do
-    let vs := (patVars f.pat).map (·.getId)
-    if vs.any asg.contains then
-      uses := uses.push (← `(ACLang.Use.own)); own := own.push f
-    else if vs.any named.contains then
-      uses := uses.push (← `(ACLang.Use.read)); ro := ro.push f
-    else uses := uses.push (← `(ACLang.Use.none))
-  let mq ← qFields.mapM fun q => if named.contains q.name then `(true) else `(false)
-  let mcT ← if uses.isEmpty then `(([] : List ACLang.Use)) else `([$uses,*])
-  let mqT ← if mq.isEmpty then `(([] : List Bool)) else `([$mq,*])
-  return (mcT, mqT, ro, own, qFields.filter fun q => named.contains q.name)
-
-/-- **A resource's handler on its footprint**: the function from the question's classical part, the values of the
-fields it reads and of those it owns, to quantum code holding the quantum fields it holds; and its type. -/
-def handlerF (env : QEnv) (payload : Shape) (P mc mq : Term) (body : Term → CommandElabM Term) :
-    CommandElabM (Term × Term) := do
+/-- Prepare the initial state as `HProg QIface.empty (𝟙_ M) Q S`. -/
+partial def genInitQ (env : QEnv) (fields : Array (Field × Bool)) (i : Nat)
+    (Γ : Array QVar) : CommandElabM Term := do
   let M := env.M
-  let (qin, qa, qf, Ts) := (← listOf M payload.qus, ← listOf M env.answer.qus, ← env.qf, ← env.Ts)
-  let (Q, U) := (← `(ACLang.Vals $(← payload.regList M)), ← `(ACLang.Vals $(← env.answer.regList M)))
-  let v ← fresh
-  let ty ← `($Q → ACLang.Vals (ACLang.readT $mc $Ts) → ACLang.Vals (ACLang.ownT $mc $Ts) →
-    ACLang.QCode $P ($qin ++ᶜ ACLang.pick $mq $qf) ($qa ++ᶜ ACLang.pick $mq $qf)
-      ($U × ACLang.Vals (ACLang.ownT $mc $Ts)))
-  let fn ← `(fun $v:ident $(← tupleOf (env.roFields.map (·.pat))):term
-    $(← tupleOf (env.clFields.map (·.pat))):term => $(← body (← payload.ofVals v)))
-  return (ty, fn)
-
-/-- A resource's step at a port, from its handler `h` on its footprint (as `ACLang.HRes.step`). -/
-def stepF (env : QEnv) (payload : Shape) (mc mq h : Term) : CommandElabM Term := do
-  let M := env.M
-  let (qin, qa, qf, Ts) := (← listOf M payload.qus, ← listOf M env.answer.qus, ← env.qf, ← env.Ts)
-  let (r, o, q) := (← fresh, ← fresh, ← fresh)
-  `(ACLang.actH $mq $qf $mc $Ts fun $r:ident $o:ident =>
-    (ACLang.QCode.answerH $(← payload.regList M) $qin (ACLang.pick $mq $qf) [] fun $q:ident _ =>
-      ACLang.QCode.outF $qa (ACLang.pick $mq $qf) (ACLang.ownT $mc $Ts) $(← env.answer.regList M)
-        ($h $q $r $o)).eval)
-
-/-- The program answering a question from its handler `h`: the question's classical part looked at, the
-classical fields read, then `h` of their values, compiled with what finishes every body. -/
-def answerQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (h : Term) : CommandElabM Term := do
-  let M := env.M
-  let qin ← listOf M payload.qus
-  let qf ← env.qf
-  let Ts ← env.Ts
-  let qa ← listOf M env.answer.qus
-  let (v, w) := (← fresh, ← fresh)
-  let Q ← payload.clTy
-  let out ← if env.hybridOut then `(ACLang.QCode.outH $qa $qf $Ts $(← env.answer.regList M))
-    else `(ACLang.QCode.out $qa $qf $Ts)
-  if hybridIn then
-    `(ACLang.QCode.answerH $(← payload.regList M) $qin $qf $Ts fun $v:ident $w:ident => $out ($h $v $w))
-  else
-    `(ACLang.QCode.answerC $Q $qf $Ts fun $v:ident $w:ident => $out ($h $v $w))
-
-/-- Both at once, for a body that needs no name of its own (a default answer). -/
-def wrapQ (env : QEnv) (hybridIn : Bool) (payload : Shape) (body : Term → CommandElabM Term) :
-    CommandElabM Term := do
-  let (_, fn) ← handlerQ env payload (← `(_)) body
-  answerQ env hybridIn payload fn
-
-/-- Prepare the state, as quantum code: classical fields as Lean values, quantum fields by their
-preparations. -/
-partial def genInitQ (M : Term) (fields : Array (Field × Bool)) (cl : Array Field) (i : Nat)
-    (Γ : Array Term) : CommandElabM Term := do
-  let some (f, q) := fields[i]? | `(ACLang.QCode.done $(← tupleOf (cl.map (·.pat))))
-  if q then
+  let some (f, isQ) := fields[i]? | do
+    let (perm?, _) ← arrangeTo M Γ (env.qFields.map (·.name))
+    wrapMap perm? (← `(ACLang.HProg.pure $(← env.packState)))
+  if isQ then
     if f.draw then throwErrorAt f.init "quantum data is prepared, not drawn: `state q : Q := prep …`"
-    return ← `(ACLang.QCode.prep $(← listOf M Γ) [] ($(f.init) : Quiver.Hom (CategoryTheory.MonoidalCategoryStruct.tensorUnit $M) $(f.type))
-      $(← genInitQ M fields cl (i + 1) (Γ.push f.type)))
-  let rest ← genInitQ M fields cl (i + 1) Γ
+    let prep ← `(($(f.init) : Quiver.Hom (CategoryTheory.MonoidalCategoryStruct.tensorUnit $M) $(f.type)))
+    let qv : QVar := { name := f.pat.raw.getId, obj := f.type }
+    if Γ.isEmpty then
+      let rest ← genInitQ env fields (i + 1) #[qv]
+      return ← `(ACLang.HProg.map $prep $rest)
+    else
+      let G ← qTensor M (Γ.map (·.obj))
+      let step ← `(CategoryTheory.CategoryStruct.comp
+        (CategoryTheory.Iso.inv (CategoryTheory.MonoidalCategory.leftUnitor $G))
+        (CategoryTheory.MonoidalCategoryStruct.whiskerRight $prep $G))
+      let rest ← genInitQ env fields (i + 1) (#[qv] ++ Γ)
+      return ← `(ACLang.HProg.map $step $rest)
+  let rest ← genInitQ env fields (i + 1) Γ
   if f.draw then
     unless f.init.raw.isOfKind ``AcSpec.uniformStx do
       throwErrorAt f.init "here a draw is uniform, `uniform T`"
-    return ← `(ACLang.QCode.sample $(f.type) fun $(f.pat):term => $rest)
+    return ← `(ACLang.HProg.draw $(f.type) inferInstance inferInstance inferInstance fun $(f.pat):term => $rest)
   `(let $(f.pat):term := ($(f.init) : $(f.type)); $rest)
+
+end ACLang.Elab

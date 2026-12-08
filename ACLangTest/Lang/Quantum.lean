@@ -51,15 +51,15 @@ resource QBOX where
 
 /-- Eve's peek measures what is held, and prepares it afresh; the count is untouched. -/
 example (k : ℕ) (b : Bool) :
-    kernel (QBOX.res.step (.inr .Peek)) ((), (k, (b, ()))) = PMF.pure ((b, ()), (k, (true, ()))) := by
-  simp only [QBOX.res, HRes.step, QBOX.hres, actH, act, cross, QBOX.handle_E_Peek_eq, QCode.answerH, QCode.outF,
-    QCode.finishF, writeSide, QCode.toProg, AC.Prog.precomp, QBOX.QFields, readAll, caseAt, writeAll, intro, mapAt,
-    assocJoin, pick, AC.Prog.eval, join, split, appendIso, meas, prep, Iso.trans_hom, Iso.trans_inv, Iso.symm_hom,
-    Iso.symm_inv, whiskerRightIso_hom, whiskerLeftIso_hom, whiskerRightIso_inv, whiskerLeftIso_inv, kernel_comp,
-    kernel_whiskerLeft, kernel_whiskerRight, kernel_associator_hom, kernel_associator_inv, kernel_braiding_hom,
-    kernel_leftUnitor_hom, kernel_leftUnitor_inv, kernel_rightUnitor_hom, kernel_rightUnitor_inv, kernel_id,
-    register_case, kernel_caseK, kernel_point, PMF.pure_bind, PMF.bind_bind]
-  exact (PMF.pure_bind _ _).trans (PMF.pure_bind _ _)
+    kernel (QBOX.res.step (.inr .Peek)) ((), (⟨k⟩, b)) = PMF.pure (b, (⟨k⟩, true)) := by
+  simp only [HSystem.stepM, QBOX.hsys, QBOX.handle_E_Peek_eq, QBOX.O, QBOX.E, QBOX.QState,
+    QIface.qInObj, qObj, HProg.eval, packQIso, writeQ, writeP, meas, prep,
+    register_case, kernel_caseK, kernel_comp, kernel_whiskerLeft, kernel_whiskerRight,
+    kernel_associator_hom, kernel_leftUnitor_hom, kernel_leftUnitor_inv, kernel_rightUnitor_inv,
+    Iso.symm_hom, Iso.symm_inv, PMF.pure_bind, PMF.bind_bind]
+  change (PMF.pure _).bind (fun p => (PMF.pure _).bind (fun a => (PMF.pure _).bind _)) = _
+  simp [PMF.pure_bind]
+  exact PMF.pure_bind _ _
 
 /-- A system of the core, its faces hybrid. -/
 example : AC.Converter AC.Interface.empty ((QBOX.H).iface ⊕ᵢ (QBOX.E).iface) := QBOX
@@ -127,11 +127,11 @@ example := QCHAN.init_eq
 example := send.bob.handle_B_Recv_eq
 example := send.bob.init_eq
 
-/-- A converter between hybrid faces is data (`N.hconv`), its fields with it, and the converter is
+/-- A converter between hybrid faces is data (`N.hsys`), its state with it, and the converter is
 the data's. -/
-example : ACLang.HConv (C := KlPMF) QBOX.B QCHAN.B := send.bob.hconv
-example : send.bob = send.bob.hconv.conv := rfl
-example : send.bob.hconv.Ts = [ACLang.RegTy.of Nat] := rfl
+example : ACLang.HSystem (C := KlPMF) QBOX.B QCHAN.B := send.bob.hsys
+example : send.bob = send.bob.hsys.conv := rfl
+example : send.bob.hsys.S = send.bob.State := rfl
 
 -- A classical value of the body (here a state field) as the argument of an operation.
 protocol sendIf where
@@ -186,11 +186,16 @@ protocol twoCalls where
 claim send_secure : [ box : QBOX ] -[ send, 0 ]-> ch : QCHAN
 where
   simulator sim :=
+    state seen : Nat := 0
+    helper bump :=
+      seen := seen + 1
     on out.box.Peek =>
+      bump
       w <- ch.Waiting
       reply out.box.Saw w
 
 example : Prop := send_secure.statement
+example := send_secure.sim.bump_eq
 
 /-- error: `A` holds quantum data, which a corrupted party cannot leak: its record would copy it -/
 #guard_msgs (error) in

@@ -65,7 +65,7 @@ def relText {m : Type → Type} [Monad m] [MonadResolveName m] (s : String) : m 
 /-- Packages whose theorems never prove a specification's claims: not searched. -/
 def skipRoots : List Name :=
   [`Init, `Std, `Lean, `Lake, `Mathlib, `Batteries, `Aesop, `Qq, `ProofWidgets, `Plausible,
-   `ImportGraph, `LeanSearchClient, `Cli, `AC, `ACLang, `ACHelpers]
+   `ImportGraph, `LeanSearchClient, `Cli, `AC, `ACLang]
 
 /-- A theorem proving a claim: its name, what else it assumes, and whether it rests on `sorry`. -/
 structure ProofInfo where

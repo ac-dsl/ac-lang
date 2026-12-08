@@ -127,10 +127,12 @@ def elabProtocol (stx : Syntax) : CommandElabM ProtocolData := do
     -- the converter's state and handlers
     let mut fields : Array Field := #[]
     let mut handlers : Array Handler := #[]
+    let mut helpers : Array Syntax := #[]
     let mut corr : Option Syntax := none
     for ci in decl[5]!.getArgs do
       match ci.getKind with
       | ``AcSpec.handler => handlers := handlers.push { stx := ci, party := p }
+      | ``AcSpec.helperDecl => helpers := helpers.push ci
       | ``AcSpec.stateDef | ``AcSpec.stateDraw => fields := fields ++ (← readItems #[ci]).fields
       | ``AcSpec.corruptPreset | ``AcSpec.corruptCustom => corr := some ci
       | _ => throwErrorAt ci "a converter holds state and handlers"
@@ -143,7 +145,7 @@ def elabProtocol (stx : Syntax) : CommandElabM ProtocolData := do
         parts := parts.push (n, ← faceView c it.honest[fi]! args)
         where_ := where_.push (k, fi)
     let outer ← faceView tc parties[ip] tArgs
-    genConv (N ++ cn) (.sum parts) outer fields handlers decl
+    genConv (N ++ cn) (.sum parts) outer fields handlers decl (helpers := helpers)
     αs := αs.push (← refTo (ns ++ N ++ cn))
     inIfaces := inIfaces.push (← (View.sum parts).core)
     ps := ps.push { name := p, cn, decl, fields, handlers, corr, parts, where_, outer,
