@@ -3,13 +3,14 @@
 For agents picking up work on the AC stack. Keep it short; update it when an item lands or a decision
 is made. The manual is `doc/lang.lit.md`; the history is in git. The working rules for every package
 are in `../ac-core/AGENTS.md` (§ Working on the stack); read them first. Plans for other agents are
-in `plans/`.
+in `plans/`; the earlier ones were dropped in `89bc91c`, and a `plans/X.md` named below is read with
+`git show 89bc91c~1:plans/X.md`.
 
 ## The stack
 
-`ac-core` ← `ac-lang` ← `ac-helpers`; `ac-classical` and `ac-quantum` depend on `ac-lang` +
-`ac-helpers`. ac-lang is the language and one model-generic elaborator, with `Target` holding the
-definitions generated code is made of; ac-helpers holds lemmas and tactics; the model packages give
+`ac-core` ← `ac-lang` ← `ac-classical` ← `ac-quantum`. ac-lang is the language and one model-generic
+elaborator, with `Target` holding the definitions generated code is made of (and the fusion lemmas and
+tactics, `Target/Fuse`, from the retired ac-helpers); the model packages give
 the language its meaning. The priorities are security, then performance, then everything else
 (`../ac-core/AGENTS.md`, rule 0). Every change to ac-core needs the user's approval.
 
@@ -37,7 +38,7 @@ Landed plans (details in `plans/` and git): `security-is-core.md` (2026-10-23; a
 
 **How a claim is proved** (fast-proofs). `by_coupling κ up to ν [N, …] with x …` (ac-classical) proves a
 perfectly secure `c.statement` from the declarations it names: each world is fused into one classical
-resource (`fuse_q`, ac-helpers; lemmas proved once, no world's step computed), a coupling relates the
+resource (`fuse_q`, `Target/Fuse`; lemmas proved once, no world's step computed), a coupling relates the
 two, its equations are computed port by port, availability comes from `couple_map`; what is left is
 the claim's own mathematics. No unsealing; statements are untouched, so pipelines reuse a proof
 verbatim. The pad (`../ac-otp/ACOtp/Lang.lean`): **45.4k heartbeats** (hand proof ~42k; the old
@@ -58,7 +59,7 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
 ## Pending in ac-lang
 
 **Proofs** (fast-proofs follow-ups; nothing beyond the pad is measured yet):
-- **Scaling** (measured 2026-10-31, `plans/cheap-proofs.md`, guide `../ac-helpers/doc/proving.md`).
+- **Scaling** (measured 2026-10-31, `plans/cheap-proofs.md`).
   Landed: `split_state` searches each subterm once, `couple_inv` computes the step once, `fuse_q`
   abstracts the nested proofs of its line (24M-node tree -> 270k at 8 keys). What is left: the type-level
   reduction through the nest of `Interface.sum` that a flat `assumes` list builds (`nestR`, `Elab/Claim.lean`):
@@ -81,7 +82,7 @@ flat-copy method 145k), standard axioms; `pipe_secure` reuses it as it is.
   `par`, `pair`, relays, simulators against blockers, a stateful ideal blocker by `blocker f`). Pipeline (`;`,
   `‖`, `^`) claims are proved by `c.proof`, not by `by_coupling`; adaptive claims are refused by name
   (`ACClassicalTest/Coupling.lean`). Unsupported or untested: quantum components and hand-written converters in a
-  world (`fuse_q` "fold did not finish"; to be probed in ACHelpersTest). Error-`0` claims only;
+  world (`fuse_q` "fold did not finish"; to be probed in `ACLangTest`). Error-`0` claims only;
   computational claims need game hops (ac-schnorr's `sig_scheme_secure`, `authenticate_secure`).
 - **Lazy certificates and folds** (`N.asks` at first use): deferred, compile time only; ac-classical
   uses `N.askCode`.
@@ -187,7 +188,7 @@ For proofs about worlds with quantum data (`../ac-quantum/plans/hybrid-proofs.md
   (`answerH`, `finishH`, `QCode.askQ`). Classical (`CIface`) ports are unchanged;
 - declarations are data: a hybrid resource is `N.hres : HRes I` and `N.res := N.hres.res`; a converter from one
   hybrid face to another, with a handler at every port, is `N.hconv : HConv I J` and `N := N.hconv.conv`
-  (`ACLang/Quantum/Hybrid.lean`). General theorems quantify over the data (ac-helpers `Target/InterpRun`, `Target/Leaf`).
+  (`ACLang/Quantum/Hybrid.lean`). General theorems quantify over the data (`Quantum/Fusion.lean`).
 
 **Adapters** (2026-11-10, measured by a probe before adopting, numbers in
 `../ac-quantum/plans/benchmarks.md`): a claim's adapter (from what blocks the components to the target's benign

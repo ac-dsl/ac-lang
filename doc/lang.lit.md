@@ -374,7 +374,7 @@ the coupling is the hand proof's. Three equations are left: a key that unmasks, 
 key that masks. The whole proof costs about the hand proof's heartbeats. A pipeline over the claim
 then takes its proof verbatim: fusion is a technique of proofs, never in a statement.
 
-**Fusion** (`fuse_q`, ac-helpers) takes a world the language built, a stack of classical converters
+**Fusion** (`fuse_q`, `ACLang.Target.Fuse`) takes a world the language built, a stack of classical converters
 on classical resources, and returns it as one classical resource whose handler is the stack's code
 substituted (`Eff.interp`). It works by a chain of lemmas proved once, model-generic (the register
 β-law only, so a quantum model's classical part fuses too); no step of the world is ever computed.
@@ -402,7 +402,7 @@ of two when a map of states makes running the one and running the stack agree:
 
 {{stmt ACLang.Simulation.equiv}}
 
-Lemmas the language does not need for itself are in `ac-helpers`; what classical code means in a
+What classical code means in a
 given model is the model's package's business (`ac-classical`: in the classical model a handler's
 step is the `PMF` computation its code describes).
 
@@ -418,8 +418,7 @@ adversary, in the classical model. Everything else is composed from such claims,
 
 **Keep a step narrow.** The cost of fusing a world grows with the nest of resources an `assumes` list
 builds, not with the code: eight keys in one step cost about 87k heartbeats, the same eight split into
-binary claims and composed by `‖` and `;` about 38k, one flat resource 7k. Prefer binary steps. The
-measured techniques, by shape of statement, are in `ac-helpers/doc/proving.md`.
+binary claims and composed by `‖` and `;` about 38k, one flat resource 7k. Prefer binary steps.
 
 ---
 

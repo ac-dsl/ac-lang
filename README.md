@@ -7,9 +7,10 @@ elaborated into ordinary definitions and, where the language can prove something
 Nothing is assumed beyond what Lean checks: a claim is a `Prop`.
 
 **Status: v0.1.0, experimental.** The classical language is exercised by the one-time pad
-(`ac-otp`) and Schnorr signatures (`ac-schnorr`). The **quantum back-end** (`ACLang/Quantum`) and
-**adaptive corruption** (`ACLang/Adaptive`) build and are tested, but no quantum model package exists
-yet and adaptive corruption is classical-only: treat both as experimental.
+([`ac-otp`](../ac-otp)) and Schnorr signatures ([`ac-schnorr`](../ac-schnorr)); the **quantum back-end**
+(`ACLang/Quantum`) by BB84 ([`ac-bb84`](../ac-bb84)), read in [`ac-quantum`](../ac-quantum).
+**Adaptive corruption** (`ACLang/Adaptive`) builds and is tested, but is classical-only: treat it as
+experimental.
 
 ## A specification
 
@@ -51,9 +52,9 @@ claim trusts, leaks and costs; they never reject a file.
 - [`doc/lang.md`](doc/lang.md): the manual, generated from [`doc/lang.lit.md`](doc/lang.lit.md); every
   definition is spliced from the sources and every example is quoted from a test Lean compiles.
 - `ACLang.lean`: the module map.
-- [`ac-helpers/doc/proving.md`](../ac-helpers/doc/proving.md): proving claims cheaply (the cost of each
-  technique, measured).
-- `AGENTS.md` and `plans/`: the design decisions, the open items, and the history.
+- The examples, each a specification you can read before its proof: [`ac-otp`](../ac-otp),
+  [`ac-schnorr`](../ac-schnorr), [`ac-bb84`](../ac-bb84).
+- `AGENTS.md`: the design decisions and the open items.
 
 ## Building
 
@@ -65,12 +66,14 @@ lake build        # or ./build.sh, which shows only diagnostics
 ## Where it sits
 
 ```
-ac-core  ←  ac-lang  ←  ac-helpers
-                ↖           ↑
-                 ac-classical   (and ac-quantum, planned)
+ac-core  ←  ac-lang  ←  ac-classical  ←  ac-quantum
+                          ↑       ↑           ↑
+                       ac-otp  ac-schnorr   ac-bb84
 ```
-`ac-core` fixes the security model; `ac-lang` is the language; `ac-helpers` is the proof library;
-a model package (`ac-classical`) gives the language its meaning in one model. Each is its own repository.
+`ac-core` fixes the security model; `ac-lang` is the language; a model package gives the language its
+meaning (`ac-classical`: probability, `PMF`; `ac-quantum`: quantum channels, physlib); `ac-otp`,
+`ac-schnorr` and `ac-bb84` are worked examples. Each is its own repository; clone them side by side
+(the `path`s in `lakefile.toml`, and the shared `../ac-core/.lake/packages`).
 
 ## Licence
 
