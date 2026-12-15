@@ -6,9 +6,10 @@ security claims in the Abstract Cryptography framework, and the statements of
 elaborated into ordinary definitions and, where the language can prove something itself, theorems.
 Nothing is assumed beyond what Lean checks: a claim is a `Prop`.
 
-**Status: v0.1.0, experimental.** The classical language is exercised by the one-time pad
-([`ac-otp`](../ac-otp)) and Schnorr signatures ([`ac-schnorr`](../ac-schnorr)); the **quantum back-end**
-(`ACLang/Quantum`) by BB84 ([`ac-bb84`](../ac-bb84)), read in [`ac-quantum`](../ac-quantum).
+**Status: v0.1.0, experimental.** The classical language is exercised by shared model-generic
+resources ([`ac-std`](../ac-std)), the one-time pad ([`ac-otp`](../ac-otp)) and Schnorr signatures
+([`ac-schnorr`](../ac-schnorr)); the **quantum back-end** (`ACLang/Quantum`) by [`ac-qkd`](../ac-qkd)
+and BB84 ([`ac-bb84`](../ac-bb84)), read in [`ac-quantum`](../ac-quantum).
 **Adaptive corruption** (`ACLang/Adaptive`) builds and is tested, but is classical-only: treat it as
 experimental.
 
@@ -69,14 +70,19 @@ If you run `lake build` directly or open the repository in an editor before buil
 ## Where it sits
 
 ```
-ac-core  ←  ac-lang  ←  ac-classical  ←  ac-quantum
-                          ↑       ↑           ↑
-                       ac-otp  ac-schnorr   ac-bb84
+Core & language:   ac-core  ←  ac-lang
+Shared resources:  ac-lang  ←  ac-std
+Models:            ac-lang  ←  ac-classical  ←  ac-quantum
+QKD library:       {ac-std, ac-quantum}      ←  ac-qkd
+Protocols:         {ac-std, ac-classical}    ←  ac-otp (model C),  ac-schnorr
+                   {ac-qkd, ac-otp}          ←  ac-bb84
 ```
-`ac-core` fixes the security model; `ac-lang` is the language; a model package gives the language its
-meaning (`ac-classical`: probability, `PMF`; `ac-quantum`: quantum channels, physlib); `ac-otp`,
-`ac-schnorr` and `ac-bb84` are worked examples. Each is its own repository; clone them side by side
-(the `path`s in `lakefile.toml`, and the shared `../ac-core/.lake/packages`).
+`ac-core` fixes the security model; `ac-lang` is the language; `ac-std` holds shared model-generic
+resources; a model package gives the language its meaning (`ac-classical`: probability, `PMF`;
+`ac-quantum`: quantum channels, physlib); `ac-qkd` holds reusable QKD building blocks; `ac-otp`,
+`ac-schnorr` and `ac-bb84` are worked examples (`ac-bb84` also composes with `ac-otp` to build
+`ACStd.SEC_ABORT`). Each is its own repository; clone them side by side (the `path`s in
+`lakefile.toml`, and the shared `../ac-core/.lake/packages`).
 
 ## Licence
 
