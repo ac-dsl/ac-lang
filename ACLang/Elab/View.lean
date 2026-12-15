@@ -73,7 +73,9 @@ partial def View.core (v : View) : CommandElabM Term := do
   if !v.hybrid then return ← `(($(← v.iface)).iface)
   match v with
   | .face _ _ _ i _ | .raw _ i => `(($i).iface)
-  | .sum parts => nestR (← parts.mapM (·.2.core)) (fun a b => `($a ⊕ᵢ $b)) (← `(AC.Interface.empty))
+  | .sum parts => do
+      let M ← model
+      nestR (← parts.mapM (·.2.core)) (fun a b => `($a ⊕ᵢ $b)) (← `(AC.Interface.empty (C := $M)))
 
 /-- The hybrid interface (`QIface M`) of a view: classical leaves lift via `QIface.ofCIface`,
 hybrid leaves stay as their `QIface`, and sums compose via `QIface.sum`. -/

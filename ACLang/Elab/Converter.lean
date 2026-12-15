@@ -44,7 +44,7 @@ def genConvC (N : Name) (inner outer : View) (fields : Array Field) (handlers : 
       pure ((default : $(← payloadType l.q.answer)), $(← tupleOf vs))))
   if outLeaves.isEmpty then alts := alts.push (← `(matchAltExpr| | j, _, _ => nomatch j))
   emit (← `(command|
-    noncomputable def $(mkIdent (N ++ `handler)) $(d.binders)* : ACLang.CIface.Handler $I $O $(st.Ts) :=
+    noncomputable def $(mkIdent (N ++ `handler)) $(d.binders)* : ACLang.CIface.Handler (C := $(d.M)) $I $O $(st.Ts) :=
       fun j q v => match j, q, v with $alts:matchAlt*))
   emit (← `(command|
     noncomputable def $(mkIdent N) $(d.binders)* : AC.Converter (C := $(d.M)) ($I).iface ($O).iface :=

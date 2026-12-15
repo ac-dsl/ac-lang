@@ -59,9 +59,12 @@ claim trusts, leaks and costs; they never reject a file.
 ## Building
 
 ```
-lake build        # or ./build.sh, which shows only diagnostics
+./build.sh        # fetches Mathlib's cache on first run, shows only diagnostics
 ./build.sh test   # the tests, and the check that doc/lang.md is not stale
 ```
+
+If you run `lake build` directly or open the repository in an editor before building, run
+`lake exe cache get` first so Lake does not compile Mathlib from source.
 
 ## Where it sits
 

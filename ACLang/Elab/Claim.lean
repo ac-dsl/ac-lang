@@ -385,8 +385,9 @@ def elabClaim (stx : Syntax) : CommandElabM Unit := do
   genAdapter (N ++ `adapter) zView zT
   emit (← `(command|
     /-- The adapter from what blocks the assumed resources to the target's benign outside. -/
-    noncomputable def $(mkIdent (N ++ `zeta)) := AC.Converter.comp (AC.Converter.relay
-      $(← relabelId Z (← zView.core))) $(← refTo (ns ++ N ++ `adapter))))
+    noncomputable def $(mkIdent (N ++ `zeta)) : AC.Converter (C := $M) $Z $(← zT.core) :=
+      AC.Converter.comp (AC.Converter.relay $(← relabelId Z (← zView.core)))
+        $(← refTo (ns ++ N ++ `adapter))))
   let βR ← `(AC.Converter.comp $βs $(← refTo (ns ++ N ++ `zeta)))
   let (εs, εa) ← claimErrs stx fun it avail => do
     genReduction N it (← T.view .honest) (← if avail then pure zT else R.view .eve)

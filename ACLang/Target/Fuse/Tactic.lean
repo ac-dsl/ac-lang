@@ -36,10 +36,18 @@ def generatedOf (ids : Array Ident) (ks : List Name) (others := true) (eqDef := 
     TacticM (Array Ident) := do
   let m := ACLang.Elab.sealedExt.getState (← getEnv)
   let ns ← getCurrNamespace
+  let openNs := (← getOpenDecls).filterMap fun
+    | .simple n _ => some n
+    | _ => none
   ids.foldlM (init := #[]) fun acc id => do
-    let cands := (List.range (ns.components.length + 1)).reverse.map fun k =>
+    let curCands := (List.range (ns.components.length + 1)).reverse.map fun k =>
       (ns.components.take k).foldl Name.append .anonymous ++ id.getId
-    let some gs := cands.findSome? m.find? | return if others then acc.push id else acc
+    let openCands := openNs.map (· ++ id.getId)
+    let resolved ← match ← observing? (realizeGlobalConstNoOverload id.raw) with
+      | some n => pure [n]
+      | none => pure []
+    let some gs := (curCands ++ resolved ++ openCands).findSome? m.find?
+      | return if others then acc.push id else acc
     let gs ← gs.filterM fun g => return ks.contains (← conclHead g)
     -- a sealed definition is unfolded by its equation, which `simp` rewrites with whatever the seal
     return acc ++ gs.map fun g => mkIdent (`_root_ ++ (if eqDef then g ++ `eq_def else g))

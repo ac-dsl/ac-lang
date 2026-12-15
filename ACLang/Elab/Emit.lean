@@ -114,8 +114,22 @@ def emit (cmd : TSyntax `command) : CommandElabM Unit := do
     if (← getEnv).contains c then
       modifyEnv (sectionArgsExt.addEntry · (c, ← sectionArgs c ((ownBinders cmd).getD #[])))
 
+/-- If `c` is polymorphic in its model (an implicit leading `{C : Type _}` followed by `[Category C]`),
+return that binder's name so `refTo` can instantiate it with the current file's `model`. -/
+def modelBinder? (c : Name) : CommandElabM (Option Name) := do
+  let some info := (← getEnv).find? c | return none
+  liftTermElabM <| Meta.forallBoundedTelescope info.type (some 2) fun xs _ => do
+    if xs.size < 2 then return none
+    let d0 ← xs[0]!.fvarId!.getDecl
+    let d1 ← xs[1]!.fvarId!.getDecl
+    if d0.binderInfo.isImplicit && d1.binderInfo.isInstImplicit &&
+        d1.type.isAppOf ``CategoryTheory.Category then
+      return some d0.userName
+    return none
+
 /-- A reference to a generated constant: applied to the section variables it took as explicit
-arguments (Lean does not apply them for us), then to `args`. -/
+arguments (Lean does not apply them for us), then to `args`. If `c` is model-polymorphic, its
+implicit model parameter is pinned to the current file's `model`. -/
 def refTo (c : Name) (args : Array Term := #[]) : CommandElabM Term := do
   let taken ← match (sectionArgsExt.getState (← getEnv)).find? c with
     | some taken => pure taken
@@ -130,7 +144,9 @@ def refTo (c : Name) (args : Array Term := #[]) : CommandElabM Term := do
           unless d.binderInfo.isExplicit do continue
           if secVars.contains d.userName then out := out.push d.userName else break
         return out
-  `($(mkIdent (`_root_ ++ c)) $(taken.map (mkIdent ·))* $args*)
+  match ← modelBinder? c with
+  | some n => `($(mkIdent (`_root_ ++ c)) ($(mkIdent n) := $(← model)) $(taken.map (mkIdent ·))* $args*)
+  | none => `($(mkIdent (`_root_ ++ c)) $(taken.map (mkIdent ·))* $args*)
 
 /-- The type of a payload or an answer: `Unit` when there is none. -/
 def payloadType (t : Option Term) : CommandElabM Term := do
@@ -188,7 +204,8 @@ def instBinders (M : Term) (params : Array Syntax) (held : Array Term) (body : S
 
 /-- `I₁.sum (I₂.sum …)`: faces side by side, at the classical level. -/
 def sumFaces (fs : Array Term) : CommandElabM Term := do
-  nestR fs (fun a b => `(ACLang.CIface.sum $a $b)) (← `(ACLang.CIface.empty))
+  let M ← model
+  nestR fs (fun a b => `(ACLang.CIface.sum $a $b)) (← `(ACLang.CIface.empty (C := $M)))
 
 /-- The term `Sum.inl`/`Sum.inr` nesting `t` as the `k`-th of `n` parts. -/
 def injTerm (n k : Nat) (t : Term) : CommandElabM Term := do

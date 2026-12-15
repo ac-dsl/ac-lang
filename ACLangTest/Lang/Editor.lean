@@ -413,13 +413,15 @@ info: noncomputable def quiet.init :
   pure ()
 
 noncomputable def quiet.handler :
-    ACLang.CIface.Handler (_root_.ACLangTest.Editor.BELL.E) ACLang.CIface.empty [] := fun j q v =>
+    ACLang.CIface.Handler (C := ACLangTest.KlPMF) (_root_.ACLangTest.Editor.BELL.E)
+      (ACLang.CIface.empty (C := ACLangTest.KlPMF)) [] :=
+  fun j q v =>
   match j, q, v with
   | j, _, _ => nomatch j
 
 noncomputable def quiet :
     AC.Converter (C := ACLangTest.KlPMF) (_root_.ACLangTest.Editor.BELL.E).iface
-      (ACLang.CIface.empty).iface :=
+      (ACLang.CIface.empty (C := ACLangTest.KlPMF)).iface :=
   ACLang.CIface.Handler.conv (_root_.ACLangTest.Editor.quiet.init)
     (_root_.ACLangTest.Editor.quiet.handler)
 -/

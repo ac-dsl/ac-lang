@@ -39,8 +39,13 @@ are not constants, so Lean's own name resolution does not find them. The name th
 and go-to-definition, at what the declaration generated: a claim's statement, a protocol. -/
 def findRecorded {α : Type} (m : NameMap α) (id : Syntax) : CommandElabM (Option (Name × α)) := do
   let ns ← getCurrNamespace
-  let cands := (List.range (ns.components.length + 1)).reverse.map fun k =>
+  let openNs := (← getOpenDecls).filterMap fun
+    | .simple n _ => some n
+    | _ => none
+  let curCands := (List.range (ns.components.length + 1)).reverse.map fun k =>
     (ns.components.take k).foldl Name.append .anonymous ++ id.getId
+  let openCands := openNs.map (· ++ id.getId)
+  let cands := curCands ++ openCands
   let some (c, a) := cands.findSome? fun c => (m.find? c).map (c, ·) | return none
   let env ← getEnv
   if let some k := [c ++ `statement, c].find? env.contains then liftTermElabM <| addConstInfo id k
@@ -254,7 +259,14 @@ def elabClaimPipe (adv : AdvSteps) (stx : Syntax) : CommandElabM Unit := do
     lets := lets.push (← `(letDecl| $(hs[i].2):ident := $e))
   -- `c.zeta` first, and the statement's blocker spelled with it: a later `‖`, `^` or `;` refers to
   -- the claim by this atom, which `sysq` cannot equate with the steps' expansion
-  emit (← `(command| noncomputable def $(mkIdent (N ++ `zeta)) := $(part.zeta)))
+  if part.adv.isSome then
+    emit (← `(command| noncomputable def $(mkIdent (N ++ `zeta)) := $(part.zeta)))
+  else
+    let M ← model
+    let (_, _, zAssumed) ← part.assumed.blocked
+    let (_, _, zTarget) ← part.target.blocked
+    emit (← `(command|
+      noncomputable def $(mkIdent (N ++ `zeta)) : AC.Converter (C := $M) $zAssumed $zTarget := $(part.zeta)))
   let proof ← if part.adv.isSome then pure part.proof else
     `(ACLang.ConstructsAgainst.congr_block $(part.proof)
         (βR' := AC.Converter.comp $((← part.assumed.blocked).1) $(← refTo (ns ++ N ++ `zeta)))
