@@ -544,6 +544,14 @@ partial def genOp (env : QEnv) (lhs e : Syntax) (rest : List Syntax)
         let f := (← compOpt pre? (some mStep)).getD mStep
         `(ACLang.HProg.meas _ inferInstance $f fun $(⟨lhs⟩):term =>
             ACLang.HProg.map (CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.leftUnitor $unit)) $body)
+      else if let some elems := tupleElems lhs then
+        unless elems.size == 2 do
+          throwErrorAt lhs "quantum operation unpacking expects a pair `(a, b)`"
+        let #[n₁, n₂] ← bindNames env elems | throwError "internal"
+        let Γn := #[{ name := n₁, obj := ← `(ACLang.codL $op) },
+                    { name := n₂, obj := ← `(ACLang.codR $op) }]
+        let f? ← compOpt pre? (some op)
+        wrapMap f? (← genQ { env with Γ := Γn } rest k?)
       else
         let #[n] ← bindNames env #[lhs] | throwError "internal"
         let Γn := #[{ name := n, obj := ← `(ACLang.cod $op) }]
@@ -560,6 +568,18 @@ partial def genOp (env : QEnv) (lhs e : Syntax) (rest : List Syntax)
         let f := (← compOpt pre? (some mStep)).getD mStep
         `(ACLang.HProg.meas _ inferInstance $f fun $(⟨lhs⟩):term =>
             ACLang.HProg.map (CategoryTheory.Iso.hom (CategoryTheory.MonoidalCategory.leftUnitor $R)) $body)
+      else if let some elems := tupleElems lhs then
+        unless elems.size == 2 do
+          throwErrorAt lhs "quantum operation unpacking expects a pair `(a, b)`"
+        let #[n₁, n₂] ← bindNames env elems | throwError "internal"
+        let o₁ ← `(ACLang.codL $op)
+        let o₂ ← `(ACLang.codR $op)
+        let Γn := #[{ name := n₁, obj := o₁ }, { name := n₂, obj := o₂ }] ++ restV
+        let step1 ← `(CategoryTheory.MonoidalCategoryStruct.whiskerRight $op $R)
+        let unp? ← unpackPair M #[o₁, o₂] (restV.map (·.obj))
+        let step ← (← compOpt (some step1) unp?).getDM (pure step1)
+        let f? ← compOpt pre? (some step)
+        wrapMap f? (← genQ { env with Γ := Γn } rest k?)
       else
         let #[n] ← bindNames env #[lhs] | throwError "internal"
         let Γn := #[{ name := n, obj := ← `(ACLang.cod $op) }] ++ restV

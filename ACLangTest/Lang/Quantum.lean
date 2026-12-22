@@ -19,6 +19,7 @@ model ACLangTest.KlPMF
 /-- Quantum data, for the test: an object that is not a register. -/
 def Q : KlPMF := KlPMF.of Bool
 def prep : 𝟙_ KlPMF ⟶ Q := det fun _ => true
+def prepPair : 𝟙_ KlPMF ⟶ Q ⊗ Q := det fun _ => (true, false)
 def flipQ : Q ⟶ Q := det (!·)
 def meas : Q ⟶ AC.reg KlPMF Bool := det id
 /-- An operation with a classical argument. -/
@@ -211,6 +212,31 @@ protocol sendC where
     on out.Recv =>
       (_, z) <- box.Take
       reply out.Got z
+
+-- Unpacking a pair-producing quantum operation `(a, b) <- prepPair` into two quantum fields.
+resource QPAIR where
+  interface A : GetA => Got Q
+  interface B : GetB => Got Q
+  interface E : Reset => Done
+  state qa : Q := prep
+  state qb : Q := prep
+  rule getA: on A.GetA do
+    f <- prep
+    let x := qa
+    qa := f
+    reply A.Got x
+  rule getB: on B.GetB do
+    f <- prep
+    let x := qb
+    qb := f
+    reply B.Got x
+  rule reset: on E.Reset do
+    drop qa
+    drop qb
+    (a, b) <- prepPair
+    qa := a
+    qb := b
+    reply E.Done
 
 end ACLangTest.Quantum
 

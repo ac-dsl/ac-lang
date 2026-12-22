@@ -117,6 +117,12 @@ def assocJoin (Γ₁ Γ₂ Γ₃ : List C) : ctx (Γ₁ ++ᶜ Γ₂) ⊗ ctx Γ�
 elaborator having to know it. -/
 @[reducible] def cod {A B : C} (_ : A ⟶ B) : C := B
 
+/-- The left factor of a tensor codomain: used when unpacking `(a, b) <- op …`. -/
+@[reducible] def codL {A B₁ B₂ : C} (_ : A ⟶ B₁ ⊗ B₂) : C := B₁
+
+/-- The right factor of a tensor codomain: used when unpacking `(a, b) <- op …`. -/
+@[reducible] def codR {A B₁ B₂ : C} (_ : A ⟶ B₁ ⊗ B₂) : C := B₂
+
 /-! ## Programs -/
 
 variable {P : Interface C}

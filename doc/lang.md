@@ -640,7 +640,7 @@ resource QBOX where
     q := r
     reply E.Saw b
 ```
-<sub>ACLangTest/Lang/Quantum.lean:28</sub>
+<sub>ACLangTest/Lang/Quantum.lean:29</sub>
 
 The object a context stands for: its elements, side by side, closed off by the unit.
 
@@ -658,7 +658,7 @@ def caseAt (X : Type) [Register C X] (Γ₁ Γ₂ : List C) {B : C}
     (k : X → Prog P (ctx (Γ₁ ++ᶜ Γ₂)) B) : Prog P (ctx (Γ₁ ++ᶜ reg C X :: Γ₂)) B :=
   .case X (ctx Γ₁) (ctx Γ₂) (split Γ₁ (reg C X) Γ₂).hom fun x => (k x).precomp (join Γ₁ Γ₂).hom
 ```
-<sub>`ACLang.caseAt` — ACLang/Target/Context/Defs.lean:132</sub>
+<sub>`ACLang.caseAt` — ACLang/Target/Context/Defs.lean:138</sub>
 
 ---
 
